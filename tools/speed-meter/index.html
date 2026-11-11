@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>シンプル速度計</title>
+<meta name="description" content="スマホのGPSで現在の速度・移動距離・平均速度・最高速度を表示するシンプルな速度計です。">
+<link rel="canonical" href="https://dedot-3799.github.io/tools/speed-meter/index.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="dedot-3799 tools">
+<meta property="og:title" content="シンプル速度計">
+<meta property="og:description" content="GPSで現在の速度・移動距離・平均速度・最高速度を表示するシンプルな速度計です。">
+<meta property="og:url" content="https://dedot-3799.github.io/tools/speed-meter/index.html">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="シンプル速度計">
+<meta name="twitter:description" content="GPSで現在の速度・移動距離・平均速度・最高速度を表示するシンプルな速度計です。">
+<style>
+:root {
+  --bg: #ffffff;
+  --fg: #111111;
+  --muted: #777777;
+  --line: #e2e2e2;
+  --track: #ececec;
+  --accent: #111111;
+  --reset: #d93025;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --fg: #f2f2f2;
+    --muted: #8a8a8a;
+    --line: #2a2a2a;
+    --track: #262626;
+    --accent: #f2f2f2;
+    --reset: #ff6b5e;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+           env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: flex;
+  justify-content: center;
+}
+
+main {
+  width: 100%;
+  max-width: 420px;
+  padding: 24px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100dvh;
+}
+
+/* ゲージ */
+.gauge {
+  position: relative;
+  width: min(72vw, 300px);
+  aspect-ratio: 1 / 1;
+}
+.gauge svg { width: 100%; height: 100%; display: block; }
+.gauge .track { stroke: var(--track); }
+.gauge .arc {
+  transition: stroke-dasharray 0.3s linear, stroke 0.3s linear;
+}
+
+.readout {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+#speed {
+  font-size: clamp(3rem, 16vw, 4.8rem);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+#unit {
+  font-size: 0.95rem;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+/* 統計 */
+.stats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  margin-top: 32px;
+}
+.stat {
+  padding: 12px 0;
+  text-align: center;
+}
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.stat-value {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.stat-value small {
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+#status {
+  margin-top: 16px;
+  font-size: 0.8rem;
+  color: var(--muted);
+  min-height: 1.2em;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+button {
+  margin-top: auto;
+  width: 100%;
+  min-height: 48px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--reset);
+  background: none;
+  border: 1px solid var(--reset);
+  border-radius: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:active { opacity: 0.6; }
+
+@media (max-height: 560px) and (orientation: landscape) {
+  main { padding: 12px 20px; min-height: 0; }
+  .gauge { width: min(44vh, 260px); }
+  .stats { margin-top: 12px; }
+  #status { margin-top: 8px; }
+  button { margin-top: 12px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="gauge">
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+      <g transform="rotate(135 100 100)">
+        <circle class="track" cx="100" cy="100" r="90" fill="none"
+                stroke-width="8" stroke-linecap="round"
+                stroke-dasharray="424.12 565.49"/>
+        <circle id="arc" class="arc" cx="100" cy="100" r="90" fill="none"
+                stroke="var(--fg)" stroke-width="8" stroke-linecap="round"
+                stroke-dasharray="0 565.49" opacity="0"/>
+      </g>
+    </svg>
+    <div class="readout">
+      <div id="speed">0.0</div>
+      <div id="unit">km/h</div>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-label">距離</div>
+      <div class="stat-value"><span id="distance">0.0</span> <small>km</small></div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">平均</div>
+      <div class="stat-value"><span id="avgSpeed">0.0</span> <small>km/h</small></div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">最高</div>
+      <div class="stat-value"><span id="maxSpeed">0.0</span> <small>km/h</small></div>
+    </div>
+  </div>
+
+  <div id="status">位置情報を取得中...</div>
+
+  <button id="resetButton" type="button">リセット</button>
+</main>
+
+<script>
+const speedDisplay = document.getElementById('speed');
+const distanceDisplay = document.getElementById('distance');
+const avgSpeedDisplay = document.getElementById('avgSpeed');
+const maxSpeedDisplay = document.getElementById('maxSpeed');
+const statusDisplay = document.getElementById('status');
+const resetButton = document.getElementById('resetButton');
+const arcElement = document.getElementById('arc');
+
+const GAUGE_MAX_KMH = 120;
+const GAUGE_ARC_LENGTH = 424.12;
+
+let watchId;
+let lastPosition = null;
+let totalDistance = 0;
+let totalSpeed = 0;
+let speedCount = 0;
+let maxSpeed = 0;
+
+function updateGauge(kmh) {
+  const ratio = Math.max(0, Math.min(kmh / GAUGE_MAX_KMH, 1));
+  arcElement.style.strokeDasharray = `${ratio * GAUGE_ARC_LENGTH} 1000`;
+  arcElement.style.opacity = ratio > 0 ? '1' : '0';
+}
+
+function calculateDistance(lat1, lon1, lat2, lon2) {
+  const R = 6371e3;
+  const φ1 = lat1 * Math.PI / 180;
+  const φ2 = lat2 * Math.PI / 180;
+  const Δφ = (lat2 - lat1) * Math.PI / 180;
+  const Δλ = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(Δφ / 2) ** 2 +
+            Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function success(position) {
+  const mps = position.coords.speed;
+  const lat = position.coords.latitude;
+  const lon = position.coords.longitude;
+
+  if (mps !== null && mps >= 0) {
+    const kmh = parseFloat((mps * 3.6).toFixed(1));
+    speedDisplay.textContent = kmh.toFixed(1);
+    updateGauge(kmh);
+
+    if (kmh > maxSpeed) {
+      maxSpeed = kmh;
+      maxSpeedDisplay.textContent = maxSpeed.toFixed(1);
+    }
+    totalSpeed += kmh;
+    speedCount++;
+    avgSpeedDisplay.textContent = (totalSpeed / speedCount).toFixed(1);
+  } else {
+    speedDisplay.textContent = '0.0';
+    updateGauge(0);
+  }
+
+  if (lastPosition) {
+    totalDistance += calculateDistance(lastPosition.latitude, lastPosition.longitude, lat, lon);
+    distanceDisplay.textContent = (totalDistance / 1000).toFixed(1);
+  }
+  lastPosition = { latitude: lat, longitude: lon };
+  statusDisplay.textContent = '位置情報を更新中...';
+}
+
+function error(err) {
+  console.warn(`ERROR(${err.code}): ${err.message}`);
+  statusDisplay.textContent = `エラー: ${err.message}`;
+  speedDisplay.textContent = '---';
+  updateGauge(0);
+}
+
+function startWatchingPosition() {
+  if (navigator.geolocation) {
+    watchId = navigator.geolocation.watchPosition(success, error, {
+      enableHighAccuracy: true,
+      timeout: 5000,
+      maximumAge: 0
+    });
+    statusDisplay.textContent = '位置情報を取得中... (許可を求められる場合があります)';
+  } else {
+    statusDisplay.textContent = 'お使いのブラウザはGeolocationAPIをサポートしていません。';
+    speedDisplay.textContent = '---';
+  }
+}
+
+function resetData() {
+  lastPosition = null;
+  totalDistance = 0;
+  totalSpeed = 0;
+  speedCount = 0;
+  maxSpeed = 0;
+  distanceDisplay.textContent = '0.0';
+  avgSpeedDisplay.textContent = '0.0';
+  maxSpeedDisplay.textContent = '0.0';
+  speedDisplay.textContent = '0.0';
+  updateGauge(0);
+  statusDisplay.textContent = 'データがリセットされました。';
+}
+
+resetButton.addEventListener('click', resetData);
+document.addEventListener('DOMContentLoaded', startWatchingPosition);
+window.addEventListener('beforeunload', () => {
+  if (watchId) navigator.geolocation.clearWatch(watchId);
+});
+</script>
+</body>
+</html>
