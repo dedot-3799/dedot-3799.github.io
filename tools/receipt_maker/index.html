@@ -1,0 +1,1510 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>割り勘精算・領収証メーカー | 立替精算書の作成・画像保存</title>
+  <meta name="description" content="立て替え払いの割り勘精算と記録用領収証をかんたん作成。端数調整・電子印鑑・高解像度PNG画像保存に対応。" />
+
+  <!-- PWA -->
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="割り勘領収証" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+
+  <!-- OGP / SNS -->
+  <meta property="og:title" content="割り勘精算・領収証メーカー" />
+  <meta property="og:description" content="立て替え払いの割り勘精算と記録用領収証をかんたん作成。端数調整・電子印鑑・PNG画像保存に対応。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="割り勘精算・領収証メーカー" />
+  <meta property="og:image" content="./ogp.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:locale" content="ja_JP" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="割り勘精算・領収証メーカー" />
+  <meta name="twitter:description" content="立て替え払いの割り勘精算と記録用領収証をかんたん作成。端数調整・電子印鑑・PNG画像保存に対応。" />
+  <meta name="twitter:image" content="./ogp.png" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans JP & Noto Serif JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+            serif: ['"Noto Serif JP"', 'serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* カスタムスクロールバーと印刷用スタイル */
+    @media print {
+      body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .print-only-container {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 auto !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+      }
+      #receiptPreviewWrapper {
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1 !important;
+        margin: 0 auto !important;
+      }
+    }
+
+    /* 電子印鑑のカスレ・質感表現 */
+    .hanko-stamp {
+      font-family: "Noto Serif JP", serif;
+      user-select: none;
+      transform: rotate(-4deg);
+    }
+
+    /* レシート風のギザギザ縁取り */
+    .receipt-edge-top {
+      background-image: radial-gradient(circle at 10px 0, transparent 6px, currentColor 6.5px);
+      background-size: 20px 10px;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- トースト通知（alert代替） -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
+
+  <!-- ヘッダー -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight leading-tight">割り勘精算・領収証メーカー</h1>
+          <p class="text-xs text-slate-500 hidden sm:block">立替金の精算記録・領収証をかんたん発行＆画像保存</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button type="button" id="btnSampleFill" class="text-xs sm:text-sm px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium transition">
+          サンプル入力
+        </button>
+        <button type="button" id="btnOpenHistory" class="relative text-xs sm:text-sm px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-medium transition flex items-center gap-1.5 shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span>履歴一覧</span>
+          <span id="historyBadge" class="ml-0.5 px-1.5 py-0.5 text-[11px] rounded-full bg-emerald-500 text-white font-bold">0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- モバイル用タブ切り替えバー -->
+    <div class="flex lg:hidden border-t border-slate-200 bg-slate-50">
+      <button type="button" id="tabEditBtn" class="flex-1 py-2.5 text-sm font-bold text-slate-900 border-b-2 border-slate-900 bg-white transition">
+        1. 内容を入力
+      </button>
+      <button type="button" id="tabPreviewBtn" class="flex-1 py-2.5 text-sm font-medium text-slate-500 border-b-2 border-transparent transition">
+        2. 領収証プレビュー・保存
+      </button>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ（2カラム） -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- 左カラム：入力フォーム -->
+      <section id="editorPane" class="lg:col-span-5 space-y-5 no-print">
+
+        <!-- 1. 基本情報 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-slate-900 text-white text-xs flex items-center justify-center">1</span>
+              基本情報・支払い内容
+            </h2>
+            <span class="text-xs text-slate-400">必須項目を入力</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label for="issueDate" class="block text-xs font-semibold text-slate-700 mb-1">発行日（精算日）</label>
+              <input type="date" id="issueDate" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900" />
+            </div>
+            <div>
+              <label for="issuerName" class="block text-xs font-semibold text-slate-700 mb-1">立て替えた人（発行者）</label>
+              <input type="text" id="issuerName" placeholder="例：山田 太郎" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900" />
+            </div>
+          </div>
+
+          <div>
+            <label for="eventName" class="block text-xs font-semibold text-slate-700 mb-1">支払い先・店舗名 / イベント名</label>
+            <input type="text" id="eventName" placeholder="例：居酒屋さくら 歓送迎会 / 秋のキャンプ旅行" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900" />
+          </div>
+
+          <div>
+            <label for="totalAmount" class="block text-xs font-semibold text-slate-700 mb-1">立て替え総額（税込）</label>
+            <div class="relative">
+              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold">¥</span>
+              <input type="number" id="totalAmount" min="0" step="1" placeholder="24800" class="w-full rounded-xl border border-slate-300 pl-8 pr-10 py-2.5 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900" />
+              <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-500">円</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. 割り勘計算・参加者設定 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-slate-900 text-white text-xs flex items-center justify-center">2</span>
+              割り勘計算と参加者リスト
+            </h2>
+          </div>
+
+          <!-- 計算モード切替 -->
+          <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+            <button type="button" id="modeEqualBtn" class="py-2 px-3 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm transition">
+              人数で均等に割る
+            </button>
+            <button type="button" id="modeCustomBtn" class="py-2 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition">
+              個別金額を指定する
+            </button>
+          </div>
+
+          <!-- 均等割りモード用パネル -->
+          <div id="equalModePanel" class="space-y-3.5">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="peopleCount" class="block text-xs font-semibold text-slate-700 mb-1">合計人数（自分含む）</label>
+                <div class="relative">
+                  <input type="number" id="peopleCount" min="2" max="100" value="4" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900" />
+                  <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">名</span>
+                </div>
+              </div>
+              <div>
+                <label for="roundingRule" class="block text-xs font-semibold text-slate-700 mb-1">端数処理（100円/10円/1円）</label>
+                <select id="roundingRule" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900">
+                  <option value="ceil_100">100円単位 切り上げ</option>
+                  <option value="floor_100">100円単位 切り捨て</option>
+                  <option value="round_100">100円単位 四捨五入</option>
+                  <option value="ceil_10">10円単位 切り上げ</option>
+                  <option value="floor_10">10円単位 切り捨て</option>
+                  <option value="ceil_1" selected>1円単位 切り上げ</option>
+                  <option value="floor_1">1円単位 切り捨て</option>
+                  <option value="round_1">1円単位 四捨五入</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- 計算サマリーカード -->
+            <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 space-y-1.5 text-xs">
+              <div class="flex justify-between items-center">
+                <span class="text-slate-600">ゲスト1人あたりの徴収額:</span>
+                <span id="summaryPerPerson" class="text-base font-bold text-slate-900">¥0</span>
+              </div>
+              <div class="flex justify-between items-center text-slate-500">
+                <span>ゲスト合計徴収額 (<span id="summaryGuestCount">3</span>名分):</span>
+                <span id="summaryGuestTotal">¥0</span>
+              </div>
+              <div class="flex justify-between items-center pt-1 border-t border-slate-200/70">
+                <span class="text-slate-600">立て替え者（あなた）の実質負担額:</span>
+                <span id="summaryIssuerShare" class="font-bold text-emerald-700">¥0</span>
+              </div>
+            </div>
+
+            <!-- 参加者名リスト（任意登録で一括切り替え可能に） -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-semibold text-slate-700">徴収する相手の名前（複数登録で切替可能）</label>
+                <button type="button" id="btnAddEqualMember" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
+                  <span>＋ 相手を追加</span>
+                </button>
+              </div>
+              <div id="equalMembersList" class="space-y-2"></div>
+            </div>
+          </div>
+
+          <!-- 個別指定モード用パネル -->
+          <div id="customModePanel" class="hidden space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-slate-600">徴収する相手と個別金額を入力</span>
+              <button type="button" id="btnAddCustomMember" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">
+                ＋ 参加者を追加
+              </button>
+            </div>
+            <div id="customMembersList" class="space-y-2"></div>
+
+            <!-- 個別計算サマリー -->
+            <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 space-y-1.5 text-xs">
+              <div class="flex justify-between items-center">
+                <span class="text-slate-600">個別徴収額の合計:</span>
+                <span id="customSummaryCollected" class="font-bold text-slate-900">¥0</span>
+              </div>
+              <div class="flex justify-between items-center pt-1 border-t border-slate-200/70">
+                <span class="text-slate-600">差額（立て替え者負担 / 未割当）:</span>
+                <span id="customSummaryDiff" class="font-bold text-emerald-700">¥0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 領収証のステータス・印鑑・デザイン設定 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-slate-900 text-white text-xs flex items-center justify-center">3</span>
+              但し書き・受領ステータス・印鑑
+            </h2>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label for="receiptStatus" class="block text-xs font-semibold text-slate-700 mb-1">ステータス（書類タイトル）</label>
+              <select id="receiptStatus" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900">
+                <option value="paid">受領済み（領 収 証）</option>
+                <option value="unpaid">未受領・請求中（立替金精算書）</option>
+              </select>
+            </div>
+            <div>
+              <label for="paymentMethod" class="block text-xs font-semibold text-slate-700 mb-1">受領（支払い）方法</label>
+              <select id="paymentMethod" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900">
+                <option value="PayPay">PayPay</option>
+                <option value="現金">現金</option>
+                <option value="銀行振込">銀行振込</option>
+                <option value="LINE Pay / 送金アプリ">送金アプリ</option>
+                <option value="その他">その他</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="provisoText" class="block text-xs font-semibold text-slate-700 mb-1">但し書き・メモ</label>
+            <input type="text" id="provisoText" placeholder="例：〇〇会 飲食代割り勘精算分として" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900" />
+          </div>
+
+          <!-- 電子印鑑設定 -->
+          <div class="pt-1 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" id="showStamp" checked class="w-4 h-4 rounded text-slate-900 focus:ring-slate-900" />
+              <span class="text-xs font-semibold text-slate-700">電子印鑑（受領印）を表示</span>
+            </label>
+            <div class="flex items-center gap-2">
+              <label for="stampText" class="text-xs text-slate-500">印影文字:</label>
+              <input type="text" id="stampText" maxlength="4" placeholder="自動(苗字)" class="w-24 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-center font-serif focus:outline-none focus:border-slate-900" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右カラム：リアルタイムプレビュー＆アクション -->
+      <section id="previewPane" class="lg:col-span-7 hidden lg:block space-y-4">
+
+        <!-- プレビュー操作ツールバー -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-3.5 flex flex-wrap items-center justify-between gap-3 no-print">
+          <!-- 宛名切替（一括プレビュー） -->
+          <div class="flex items-center gap-2 flex-1 min-w-[200px]">
+            <span class="text-xs font-bold text-slate-600 whitespace-nowrap">宛名切替:</span>
+            <button type="button" id="btnPrevRecipient" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600" title="前の相手">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+            </button>
+            <select id="recipientSelector" class="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-800 bg-slate-50 focus:outline-none"></select>
+            <button type="button" id="btnNextRecipient" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600" title="次の相手">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+            </button>
+          </div>
+
+          <!-- レイアウト・テーマ選択 -->
+          <div class="flex items-center gap-2">
+            <select id="layoutMode" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium bg-white">
+              <option value="landscape">横長（標準領収証）</option>
+              <option value="portrait">縦長（スマホ共有向け）</option>
+            </select>
+            <select id="themeMode" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium bg-white">
+              <option value="classic">シンプルビジネス</option>
+              <option value="modern">ナチュラルモダン</option>
+              <option value="receipt">レシート風</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 領収証プレビュー表示エリア -->
+        <div class="bg-slate-200/70 rounded-2xl p-3 sm:p-6 flex justify-center items-center overflow-x-auto print-only-container">
+          <div id="receiptPreviewWrapper" class="transition-all duration-200 shadow-lg bg-white">
+            <!-- JSで動的に高品質な領収証HTMLを描画 -->
+          </div>
+        </div>
+
+        <!-- 出力・保存アクションボタン群 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 space-y-3 no-print">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button type="button" id="btnDownloadPng" class="py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span>画像保存 (PNG)</span>
+            </button>
+
+            <button type="button" id="btnSaveHistory" class="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+              </svg>
+              <span>履歴に保存</span>
+            </button>
+
+            <button type="button" id="btnPrint" class="py-3 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+              </svg>
+              <span>印刷 / PDF保存</span>
+            </button>
+          </div>
+
+          <!-- 全員分まとめてPNGダウンロード（複数人登録時） -->
+          <div id="bulkDownloadBar" class="hidden pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="text-slate-600">登録済みの参加者全員分（<span id="bulkCount">0</span>名）を連続でPNG画像保存できます</span>
+            <button type="button" id="btnBulkDownloadPng" class="px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold transition">
+              全員分まとめて画像保存
+            </button>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <!-- 履歴モーダル -->
+  <div id="historyModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">保存済みの精算・領収証履歴</h3>
+          <p class="text-xs text-slate-500">ブラウザ内に保存された記録の呼び出し・再編集・削除ができます</p>
+        </div>
+        <button type="button" id="btnCloseHistory" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+      </div>
+      <div id="historyListContainer" class="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-50">
+        <!-- JSで履歴アイテムを描画 -->
+      </div>
+    </div>
+  </div>
+
+
+  <!-- オフスクリーンCanvas（高品質PNG生成用） -->
+  <canvas id="exportCanvas" class="hidden"></canvas>
+
+  <script>
+    /**
+     * 割り勘精算・領収証メーカー メインアプリケーションロジック
+     */
+    (function () {
+      const STORAGE_KEY = 'warikan_receipt_history_v1';
+
+      // アプリケーション状態管理
+      const state = {
+        issueDate: new Date().toISOString().split('T')[0],
+        issuerName: '',
+        eventName: '',
+        totalAmount: 16000,
+        splitMode: 'equal', // 'equal' | 'custom'
+        peopleCount: 4,
+        roundingRule: 'ceil_100',
+        equalMembers: [
+          { id: 'm1', name: '佐藤 健太' },
+          { id: 'm2', name: '鈴木 美咲' },
+          { id: 'm3', name: '高橋 誠' }
+        ],
+        customMembers: [
+          { id: 'c1', name: '佐藤 健太', amount: 5500 },
+          { id: 'c2', name: '鈴木 美咲', amount: 4500 },
+          { id: 'c3', name: '高橋 誠', amount: 6000 }
+        ],
+        selectedRecipientIndex: 0,
+        receiptStatus: 'paid', // 'paid' | 'unpaid'
+        paymentMethod: 'PayPay',
+        provisoText: '',
+        showStamp: true,
+        stampText: '',
+        layoutMode: 'landscape', // 'landscape' | 'portrait'
+        themeMode: 'classic', // 'classic' | 'modern' | 'receipt'
+        receiptNo: generateReceiptNumber()
+      };
+
+      // DOM要素の参照キャッシュ
+      const el = {
+        issueDate: document.getElementById('issueDate'),
+        issuerName: document.getElementById('issuerName'),
+        eventName: document.getElementById('eventName'),
+        totalAmount: document.getElementById('totalAmount'),
+        modeEqualBtn: document.getElementById('modeEqualBtn'),
+        modeCustomBtn: document.getElementById('modeCustomBtn'),
+        equalModePanel: document.getElementById('equalModePanel'),
+        customModePanel: document.getElementById('customModePanel'),
+        peopleCount: document.getElementById('peopleCount'),
+        roundingRule: document.getElementById('roundingRule'),
+        summaryPerPerson: document.getElementById('summaryPerPerson'),
+        summaryGuestCount: document.getElementById('summaryGuestCount'),
+        summaryGuestTotal: document.getElementById('summaryGuestTotal'),
+        summaryIssuerShare: document.getElementById('summaryIssuerShare'),
+        equalMembersList: document.getElementById('equalMembersList'),
+        btnAddEqualMember: document.getElementById('btnAddEqualMember'),
+        customMembersList: document.getElementById('customMembersList'),
+        btnAddCustomMember: document.getElementById('btnAddCustomMember'),
+        customSummaryCollected: document.getElementById('customSummaryCollected'),
+        customSummaryDiff: document.getElementById('customSummaryDiff'),
+        receiptStatus: document.getElementById('receiptStatus'),
+        paymentMethod: document.getElementById('paymentMethod'),
+        provisoText: document.getElementById('provisoText'),
+        showStamp: document.getElementById('showStamp'),
+        stampText: document.getElementById('stampText'),
+        recipientSelector: document.getElementById('recipientSelector'),
+        btnPrevRecipient: document.getElementById('btnPrevRecipient'),
+        btnNextRecipient: document.getElementById('btnNextRecipient'),
+        layoutMode: document.getElementById('layoutMode'),
+        themeMode: document.getElementById('themeMode'),
+        receiptPreviewWrapper: document.getElementById('receiptPreviewWrapper'),
+        btnDownloadPng: document.getElementById('btnDownloadPng'),
+        btnBulkDownloadPng: document.getElementById('btnBulkDownloadPng'),
+        bulkDownloadBar: document.getElementById('bulkDownloadBar'),
+        bulkCount: document.getElementById('bulkCount'),
+        btnSaveHistory: document.getElementById('btnSaveHistory'),
+        btnPrint: document.getElementById('btnPrint'),
+        btnSampleFill: document.getElementById('btnSampleFill'),
+        btnOpenHistory: document.getElementById('btnOpenHistory'),
+        btnCloseHistory: document.getElementById('btnCloseHistory'),
+        historyModal: document.getElementById('historyModal'),
+        historyListContainer: document.getElementById('historyListContainer'),
+        historyBadge: document.getElementById('historyBadge'),
+        tabEditBtn: document.getElementById('tabEditBtn'),
+        tabPreviewBtn: document.getElementById('tabPreviewBtn'),
+        editorPane: document.getElementById('editorPane'),
+        previewPane: document.getElementById('previewPane'),
+        exportCanvas: document.getElementById('exportCanvas')
+      };
+
+      // 領収証No生成
+      function generateReceiptNumber() {
+        const now = new Date();
+        const y = now.getFullYear().toString().slice(-2);
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        const rand = Math.floor(1000 + Math.random() * 9000);
+        return `No.${y}${m}${d}-${rand}`;
+      }
+
+      // 金額フォーマット
+      function formatYen(num) {
+        const val = Math.round(Number(num) || 0);
+        return '¥' + val.toLocaleString('ja-JP');
+      }
+
+      // 日付フォーマット（YYYY年M月D日）
+      function formatJapaneseDate(isoDate) {
+        if (!isoDate) return '年　月　日';
+        const parts = isoDate.split('-');
+        if (parts.length !== 3) return isoDate;
+        return `${parts[0]}年${parseInt(parts[1], 10)}月${parseInt(parts[2], 10)}日`;
+      }
+
+      // HTMLエスケープ
+      function escapeHtml(str) {
+        if (!str) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#039;');
+      }
+
+      // トースト表示
+      function showToast(message, type = 'success') {
+        const container = document.getElementById('toastContainer');
+        const toast = document.createElement('div');
+        const bgClass = type === 'error' ? 'bg-rose-600' : 'bg-slate-900';
+        toast.className = `${bgClass} text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 transition-all duration-300 opacity-0 translate-y-2`;
+        toast.innerHTML = `
+          <svg class="w-4 h-4 shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+          </svg>
+          <span>${escapeHtml(message)}</span>
+        `;
+        container.appendChild(toast);
+        requestAnimationFrame(() => {
+          toast.classList.remove('opacity-0', 'translate-y-2');
+        });
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 2800);
+      }
+
+      // 端数計算ロジック
+      function applyRounding(rawAmount, rule) {
+        const [method, unitStr] = rule.split('_');
+        const unit = parseInt(unitStr, 10) || 1;
+        if (method === 'ceil') return Math.ceil(rawAmount / unit) * unit;
+        if (method === 'floor') return Math.floor(rawAmount / unit) * unit;
+        return Math.round(rawAmount / unit) * unit;
+      }
+
+      // 現在の計算結果と参加者リストを取得
+      function getCalculationData() {
+        const total = Math.max(0, Number(state.totalAmount) || 0);
+
+        if (state.splitMode === 'equal') {
+          const count = Math.max(2, Number(state.peopleCount) || 2);
+          const rawPerPerson = total / count;
+          const perPerson = applyRounding(rawPerPerson, state.roundingRule);
+          const guestCount = count - 1;
+          const guestTotal = perPerson * guestCount;
+          const issuerShare = total - guestTotal;
+
+          const recipients = state.equalMembers.length > 0
+            ? state.equalMembers.map((m) => ({
+                id: m.id,
+                name: m.name.trim() || 'ご担当者',
+                amount: perPerson
+              }))
+            : [{ id: 'default', name: 'ご担当者', amount: perPerson }];
+
+          return {
+            total,
+            count,
+            perPerson,
+            guestCount,
+            guestTotal,
+            issuerShare,
+            recipients
+          };
+        } else {
+          const recipients = state.customMembers.length > 0
+            ? state.customMembers.map((m) => ({
+                id: m.id,
+                name: m.name.trim() || 'ご担当者',
+                amount: Math.max(0, Number(m.amount) || 0)
+              }))
+            : [{ id: 'default', name: 'ご担当者', amount: 0 }];
+
+          const collectedTotal = recipients.reduce((acc, r) => acc + r.amount, 0);
+          const diff = total - collectedTotal;
+
+          return {
+            total,
+            count: recipients.length + 1,
+            perPerson: 0,
+            guestCount: recipients.length,
+            guestTotal: collectedTotal,
+            issuerShare: diff,
+            recipients
+          };
+        }
+      }
+
+      // 印鑑文字の決定
+      function getStampLabel() {
+        if (state.stampText && state.stampText.trim().length > 0) {
+          return state.stampText.trim().slice(0, 4);
+        }
+        const issuer = (state.issuerName || '').trim();
+        if (!issuer) return '領収';
+        // スペース区切りがあれば苗字を取得
+        const parts = issuer.split(/[\s　]+/);
+        return parts[0].slice(0, 3);
+      }
+
+      // 参加者入力リストUIのレンダリング
+      function renderMemberInputs() {
+        // 均等割り参加者リスト
+        el.equalMembersList.innerHTML = '';
+        state.equalMembers.forEach((member, idx) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-2';
+          row.innerHTML = `
+            <span class="text-xs text-slate-400 w-5 text-right">${idx + 1}.</span>
+            <input type="text" data-idx="${idx}" value="${escapeHtml(member.name)}" placeholder="相手のお名前（例：佐藤 健太）" class="equal-member-input flex-1 rounded-xl border border-slate-300 px-3 py-1.5 text-sm focus:outline-none focus:border-slate-900" />
+            ${state.equalMembers.length > 1 ? `
+              <button type="button" data-idx="${idx}" class="remove-equal-member p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="削除">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            ` : ''}
+          `;
+          el.equalMembersList.appendChild(row);
+        });
+
+        // 個別指定参加者リスト
+        el.customMembersList.innerHTML = '';
+        state.customMembers.forEach((member, idx) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-2';
+          row.innerHTML = `
+            <input type="text" data-idx="${idx}" value="${escapeHtml(member.name)}" placeholder="名前" class="custom-member-name flex-1 min-w-0 rounded-xl border border-slate-300 px-3 py-1.5 text-sm focus:outline-none focus:border-slate-900" />
+            <div class="relative w-28 sm:w-32">
+              <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400">¥</span>
+              <input type="number" data-idx="${idx}" value="${member.amount}" min="0" placeholder="0" class="custom-member-amount w-full rounded-xl border border-slate-300 pl-6 pr-2 py-1.5 text-sm font-bold text-right focus:outline-none focus:border-slate-900" />
+            </div>
+            ${state.customMembers.length > 1 ? `
+              <button type="button" data-idx="${idx}" class="remove-custom-member p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="削除">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            ` : ''}
+          `;
+          el.customMembersList.appendChild(row);
+        });
+      }
+
+      // 宛名セレクタと計算サマリー更新
+      function updateSummaryAndSelector() {
+        const calc = getCalculationData();
+
+        if (state.splitMode === 'equal') {
+          el.summaryPerPerson.textContent = formatYen(calc.perPerson);
+          el.summaryGuestCount.textContent = calc.guestCount;
+          el.summaryGuestTotal.textContent = formatYen(calc.guestTotal);
+          el.summaryIssuerShare.textContent = formatYen(calc.issuerShare);
+        } else {
+          el.customSummaryCollected.textContent = formatYen(calc.guestTotal);
+          el.customSummaryDiff.textContent = formatYen(calc.issuerShare);
+        }
+
+        // セレクタのインデックス補正
+        if (state.selectedRecipientIndex >= calc.recipients.length) {
+          state.selectedRecipientIndex = Math.max(0, calc.recipients.length - 1);
+        }
+
+        el.recipientSelector.innerHTML = '';
+        calc.recipients.forEach((r, idx) => {
+          const opt = document.createElement('option');
+          opt.value = idx;
+          opt.textContent = `${r.name} 様 (${formatYen(r.amount)})`;
+          if (idx === state.selectedRecipientIndex) opt.selected = true;
+          el.recipientSelector.appendChild(opt);
+        });
+
+        // 全員分まとめてダウンロードバーの表示制御
+        if (calc.recipients.length > 1) {
+          el.bulkDownloadBar.classList.remove('hidden');
+          el.bulkCount.textContent = calc.recipients.length;
+        } else {
+          el.bulkDownloadBar.classList.add('hidden');
+        }
+      }
+
+      // 電子印鑑HTML生成
+      function buildStampHtml() {
+        if (!state.showStamp) return '';
+        const label = escapeHtml(getStampLabel());
+        const fontSize = label.length >= 3 ? 'text-[11px] leading-tight' : 'text-xs leading-tight';
+        return `
+          <div class="hanko-stamp w-14 h-14 rounded-full border-2 border-red-600/85 text-red-600/85 flex flex-col items-center justify-center shrink-0 bg-red-50/20 shadow-2xs">
+            <span class="text-[8px] tracking-widest border-b border-red-600/60 px-1 pb-0.5 mb-0.5 font-sans font-bold">${state.receiptStatus === 'paid' ? '受領' : '精算'}</span>
+            <span class="${fontSize} font-bold tracking-wider text-center px-0.5">${label}</span>
+          </div>
+        `;
+      }
+
+      // 領収証リアルタイムプレビューの描画
+      function renderReceiptPreview() {
+        updateSummaryAndSelector();
+        const calc = getCalculationData();
+        const currentRecipient = calc.recipients[state.selectedRecipientIndex] || { name: 'ご担当者', amount: 0 };
+
+        const docTitle = state.receiptStatus === 'paid' ? '領　収　証' : '立替金精算書';
+        const statusBadge = state.receiptStatus === 'paid'
+          ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">受領済（${escapeHtml(state.paymentMethod)}）</span>`
+          : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">精算依頼中（${escapeHtml(state.paymentMethod)}）</span>`;
+
+        const defaultProviso = state.eventName
+          ? `${state.eventName} 割り勘精算分として`
+          : '立替金割り勘精算分として';
+        const proviso = state.provisoText.trim() || defaultProviso;
+
+        // 内訳テキスト
+        const breakdownText = state.splitMode === 'equal'
+          ? `立替総額 ${formatYen(calc.total)} ÷ ${calc.count}名（均等割）`
+          : `立替総額 ${formatYen(calc.total)}（個別精算）`;
+
+        // レイアウト幅クラス
+        const widthClass = state.layoutMode === 'portrait'
+          ? 'w-[360px] sm:w-[400px]'
+          : 'w-[580px] sm:w-[660px]';
+
+        el.receiptPreviewWrapper.className = `${widthClass} transition-all duration-200 shadow-lg overflow-hidden`;
+
+        // テーマ別HTML構築
+        if (state.themeMode === 'receipt') {
+          // レシート風デザイン
+          el.receiptPreviewWrapper.innerHTML = `
+            <div class="bg-[#fcfcfa] text-slate-800 font-mono p-6 sm:p-8 border-x border-slate-200 relative">
+              <div class="text-center border-b-2 border-dashed border-slate-300 pb-4 mb-5">
+                <div class="text-[11px] text-slate-400 mb-1">${escapeHtml(state.receiptNo)}</div>
+                <h3 class="text-xl font-bold tracking-[0.25em] text-slate-900">${docTitle}</h3>
+                <div class="mt-2">${statusBadge}</div>
+              </div>
+
+              <div class="flex justify-between items-baseline border-b border-slate-300 pb-2 mb-5">
+                <span class="text-lg font-bold text-slate-900">${escapeHtml(currentRecipient.name)}</span>
+                <span class="text-sm font-bold text-slate-700">様</span>
+              </div>
+
+              <div class="bg-slate-100/80 border border-slate-300 rounded-lg p-4 mb-5 text-center">
+                <div class="text-xs text-slate-500 mb-1">ご精算金額（税込）</div>
+                <div class="text-3xl font-bold tracking-tight text-slate-900">${formatYen(currentRecipient.amount)} -</div>
+              </div>
+
+              <div class="space-y-2 text-xs border-b-2 border-dashed border-slate-300 pb-4 mb-5">
+                <div class="flex justify-between">
+                  <span class="text-slate-500">但し書き:</span>
+                  <span class="font-bold text-right max-w-[65%]">${escapeHtml(proviso)}</span>
+                </div>
+                ${state.eventName ? `
+                <div class="flex justify-between">
+                  <span class="text-slate-500">対象・店舗:</span>
+                  <span class="text-right max-w-[65%]">${escapeHtml(state.eventName)}</span>
+                </div>` : ''}
+                <div class="flex justify-between">
+                  <span class="text-slate-500">精算内訳:</span>
+                  <span class="text-right">${escapeHtml(breakdownText)}</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-slate-500">受領方法:</span>
+                  <span>${escapeHtml(state.paymentMethod)}</span>
+                </div>
+              </div>
+
+              <div class="flex items-end justify-between gap-4">
+                <div class="text-xs space-y-1">
+                  <div class="text-slate-500">発行日: ${escapeHtml(formatJapaneseDate(state.issueDate))}</div>
+                  <div class="font-bold text-sm text-slate-900">発行者: ${escapeHtml(state.issuerName || '（未入力）')}</div>
+                </div>
+                ${buildStampHtml()}
+              </div>
+            </div>
+          `;
+        } else if (state.themeMode === 'modern') {
+          // ナチュラルモダンデザイン
+          el.receiptPreviewWrapper.innerHTML = `
+            <div class="bg-[#faf9f6] text-stone-800 p-6 sm:p-8 border border-stone-200 rounded-2xl">
+              <div class="flex flex-wrap items-start justify-between gap-2 border-b border-stone-200 pb-4 mb-6">
+                <div>
+                  <span class="text-[11px] font-medium tracking-widest text-stone-400 uppercase block mb-1">SETTLEMENT RECEIPT</span>
+                  <h3 class="text-2xl font-serif font-bold tracking-widest text-stone-900">${docTitle}</h3>
+                </div>
+                <div class="text-right">
+                  <div class="text-xs text-stone-500">${escapeHtml(formatJapaneseDate(state.issueDate))}</div>
+                  <div class="text-[11px] text-stone-400 mt-0.5">${escapeHtml(state.receiptNo)}</div>
+                </div>
+              </div>
+
+              <div class="mb-6">
+                <div class="inline-flex items-baseline gap-3 border-b-2 border-stone-800 pb-1.5 pr-6">
+                  <span class="text-xl font-bold text-stone-900">${escapeHtml(currentRecipient.name)}</span>
+                  <span class="text-sm font-medium text-stone-600">様</span>
+                </div>
+              </div>
+
+              <div class="bg-white rounded-xl p-5 border border-stone-200/90 shadow-2xs mb-6 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs font-medium text-stone-500 mb-1">精算金額</div>
+                  <div class="text-3xl sm:text-4xl font-bold tracking-tight text-stone-900">${formatYen(currentRecipient.amount)}<span class="text-lg font-normal text-stone-400 ml-1">-</span></div>
+                </div>
+                <div>${statusBadge}</div>
+              </div>
+
+              <div class="bg-stone-100/70 rounded-xl p-4 mb-6 space-y-2 text-xs">
+                <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
+                  <span class="text-stone-500 font-medium">但し書き</span>
+                  <span class="font-bold text-stone-800">${escapeHtml(proviso)}</span>
+                </div>
+                ${state.eventName ? `
+                <div class="flex flex-col sm:flex-row sm:justify-between gap-1 border-t border-stone-200/70 pt-2">
+                  <span class="text-stone-500 font-medium">支払い先・内容</span>
+                  <span class="text-stone-800">${escapeHtml(state.eventName)}</span>
+                </div>` : ''}
+                <div class="flex flex-col sm:flex-row sm:justify-between gap-1 border-t border-stone-200/70 pt-2">
+                  <span class="text-stone-500 font-medium">計算内訳</span>
+                  <span class="text-stone-700">${escapeHtml(breakdownText)}</span>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between pt-2">
+                <div>
+                  <div class="text-[11px] text-stone-400 mb-0.5">立替者（発行者）</div>
+                  <div class="text-base font-bold text-stone-900">${escapeHtml(state.issuerName || '（発行者名を入力）')}</div>
+                </div>
+                ${buildStampHtml()}
+              </div>
+            </div>
+          `;
+        } else {
+          // シンプルビジネス（標準領収証デザイン）
+          el.receiptPreviewWrapper.innerHTML = `
+            <div class="bg-white text-slate-900 p-6 sm:p-8 border-2 border-slate-800 relative">
+              <!-- 上部ヘッダー -->
+              <div class="flex items-start justify-between border-b-2 border-slate-800 pb-3 mb-6">
+                <div>
+                  <h3 class="text-2xl font-serif font-bold tracking-[0.3em] text-slate-900">${docTitle}</h3>
+                </div>
+                <div class="text-right text-xs space-y-0.5">
+                  <div class="text-slate-500">${escapeHtml(state.receiptNo)}</div>
+                  <div class="font-medium text-slate-800">${escapeHtml(formatJapaneseDate(state.issueDate))}</div>
+                </div>
+              </div>
+
+              <!-- 宛名 -->
+              <div class="mb-6 flex items-baseline justify-between flex-wrap gap-2">
+                <div class="border-b border-slate-800 pb-1 pr-8 min-w-[220px]">
+                  <span class="text-xl font-bold tracking-wide">${escapeHtml(currentRecipient.name)}</span>
+                  <span class="text-sm font-medium ml-3">様</span>
+                </div>
+                <div>${statusBadge}</div>
+              </div>
+
+              <!-- 金額ボックス -->
+              <div class="bg-slate-50 border-y-2 border-slate-800 py-4 px-5 mb-5 flex items-center justify-between">
+                <span class="text-xs font-bold tracking-widest text-slate-600">金額</span>
+                <span class="text-3xl sm:text-4xl font-bold tracking-wider font-mono text-slate-900">${formatYen(currentRecipient.amount)} -</span>
+              </div>
+
+              <!-- 但し書き・内訳 -->
+              <div class="space-y-2.5 text-xs sm:text-sm mb-7">
+                <div class="flex items-baseline gap-2 border-b border-slate-200 pb-2">
+                  <span class="text-slate-500 font-medium shrink-0">但し</span>
+                  <span class="font-bold text-slate-900">${escapeHtml(proviso)}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600 pt-1">
+                  <div>
+                    <span class="text-slate-400">内訳：</span>
+                    <span>${escapeHtml(breakdownText)}</span>
+                  </div>
+                  ${state.eventName ? `
+                  <div>
+                    <span class="text-slate-400">内容：</span>
+                    <span>${escapeHtml(state.eventName)}</span>
+                  </div>` : ''}
+                </div>
+              </div>
+
+              <!-- 発行者・印鑑 -->
+              <div class="flex items-end justify-between pt-3 border-t border-slate-200">
+                <div class="text-xs text-slate-500">
+                  上記金額を正に${state.receiptStatus === 'paid' ? '領収いたしました' : 'ご精算お願いいたします'}。
+                </div>
+                <div class="flex items-center gap-4">
+                  <div class="text-right">
+                    <div class="text-[11px] text-slate-400">発行者（立替者）</div>
+                    <div class="text-base font-bold text-slate-900">${escapeHtml(state.issuerName || '（発行者名を入力）')}</div>
+                  </div>
+                  ${buildStampHtml()}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      /**
+       * HTML5 Canvas API による高精細PNG画像直接レンダリング（外部CDN不要・確実に動作）
+       */
+      function renderReceiptToCanvas(recipientObj) {
+        const canvas = el.exportCanvas;
+        const ctx = canvas.getContext('2d');
+        const calc = getCalculationData();
+
+        const isPortrait = state.layoutMode === 'portrait';
+        const width = isPortrait ? 800 : 1200;
+        const height = isPortrait ? 1060 : 760;
+
+        canvas.width = width;
+        canvas.height = height;
+
+        // テーマカラー定義
+        const palettes = {
+          classic: { bg: '#ffffff', card: '#f8fafc', border: '#1e293b', text: '#0f172a', sub: '#64748b', accent: '#0f172a' },
+          modern:  { bg: '#faf9f6', card: '#ffffff', border: '#d6d3d1', text: '#1c1917', sub: '#78716c', accent: '#292524' },
+          receipt: { bg: '#fcfcfa', card: '#f1f5f9', border: '#94a3b8', text: '#0f172a', sub: '#64748b', accent: '#334155' }
+        };
+        const pal = palettes[state.themeMode] || palettes.classic;
+
+        // 背景塗りつぶし
+        ctx.fillStyle = pal.bg;
+        ctx.fillRect(0, 0, width, height);
+
+        // 外枠
+        const pad = 44;
+        ctx.strokeStyle = pal.border;
+        ctx.lineWidth = state.themeMode === 'classic' ? 4 : 2;
+        if (state.themeMode === 'receipt') {
+          ctx.setLineDash([10, 8]);
+        } else {
+          ctx.setLineDash([]);
+        }
+        ctx.strokeRect(pad, pad, width - pad * 2, height - pad * 2);
+        ctx.setLineDash([]);
+
+        const innerX = pad + 48;
+        const innerW = width - (pad + 48) * 2;
+        let y = pad + 82;
+
+        // タイトル
+        const docTitle = state.receiptStatus === 'paid' ? '領　収　証' : '立替金精算書';
+        ctx.fillStyle = pal.text;
+        ctx.font = 'bold 42px "Noto Serif JP", "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(docTitle, innerX, y);
+
+        // 発行日 & No
+        ctx.fillStyle = pal.sub;
+        ctx.font = '20px "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(state.receiptNo, innerX + innerW, y - 24);
+        ctx.fillStyle = pal.text;
+        ctx.font = 'bold 22px "Noto Sans JP", sans-serif';
+        ctx.fillText(formatJapaneseDate(state.issueDate), innerX + innerW, y + 6);
+
+        // 区切り線
+        y += 28;
+        ctx.strokeStyle = pal.border;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(innerX, y);
+        ctx.lineTo(innerX + innerW, y);
+        ctx.stroke();
+
+        // 宛名
+        y += 72;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = pal.text;
+        ctx.font = 'bold 34px "Noto Sans JP", sans-serif';
+        const nameText = `${recipientObj.name}  様`;
+        ctx.fillText(nameText, innerX, y);
+
+        const nameWidth = Math.min(innerW * 0.65, ctx.measureText(nameText).width + 32);
+        ctx.strokeStyle = pal.text;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(innerX, y + 12);
+        ctx.lineTo(innerX + nameWidth, y + 12);
+        ctx.stroke();
+
+        // ステータスバッジ
+        const badgeText = state.receiptStatus === 'paid'
+          ? `受領済（${state.paymentMethod}）`
+          : `精算依頼中（${state.paymentMethod}）`;
+        ctx.font = 'bold 20px "Noto Sans JP", sans-serif';
+        const badgeW = ctx.measureText(badgeText).width + 32;
+        const badgeX = isPortrait ? innerX : innerX + innerW - badgeW;
+        const badgeY = isPortrait ? y + 32 : y - 26;
+
+        ctx.fillStyle = state.receiptStatus === 'paid' ? '#d1fae5' : '#fef3c7';
+        roundRect(ctx, badgeX, badgeY, badgeW, 38, 19);
+        ctx.fill();
+        ctx.fillStyle = state.receiptStatus === 'paid' ? '#065f46' : '#92400e';
+        ctx.textAlign = 'center';
+        ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + 26);
+
+        // 金額ボックス
+        y += isPortrait ? 95 : 52;
+        const boxH = 115;
+        ctx.fillStyle = pal.card;
+        roundRect(ctx, innerX, y, innerW, boxH, 12);
+        ctx.fill();
+        ctx.strokeStyle = pal.border;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = pal.sub;
+        ctx.font = 'bold 22px "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('ご精算金額', innerX + 32, y + 66);
+
+        ctx.fillStyle = pal.text;
+        ctx.font = 'bold 54px "Inter", "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${formatYen(recipientObj.amount)} -`, innerX + innerW - 32, y + 76);
+
+        // 但し書き・明細
+        y += boxH + 54;
+        const defaultProviso = state.eventName
+          ? `${state.eventName} 割り勘精算分として`
+          : '立替金割り勘精算分として';
+        const proviso = state.provisoText.trim() || defaultProviso;
+        const breakdownText = state.splitMode === 'equal'
+          ? `立替総額 ${formatYen(calc.total)} ÷ ${calc.count}名（均等割）`
+          : `立替総額 ${formatYen(calc.total)}（個別精算）`;
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = pal.sub;
+        ctx.font = '22px "Noto Sans JP", sans-serif';
+        ctx.fillText('但し書き：', innerX, y);
+
+        ctx.fillStyle = pal.text;
+        ctx.font = 'bold 24px "Noto Sans JP", sans-serif';
+        ctx.fillText(proviso, innerX + 120, y);
+
+        y += 46;
+        ctx.fillStyle = pal.sub;
+        ctx.font = '20px "Noto Sans JP", sans-serif';
+        ctx.fillText(`精算内訳： ${breakdownText}`, innerX, y);
+
+        if (state.eventName) {
+          y += 38;
+          ctx.fillText(`支払い先・内容： ${state.eventName}`, innerX, y);
+        }
+
+        // フッター（発行者・電子印鑑）
+        const footerY = height - pad - 76;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(innerX, footerY - 56);
+        ctx.lineTo(innerX + innerW, footerY - 56);
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = pal.sub;
+        ctx.font = '19px "Noto Sans JP", sans-serif';
+        const noteText = state.receiptStatus === 'paid'
+          ? '上記金額を正に領収いたしました。'
+          : '上記金額のご精算をお願いいたします。';
+        ctx.fillText(noteText, innerX, footerY - 12);
+
+        ctx.fillStyle = pal.sub;
+        ctx.font = '18px "Noto Sans JP", sans-serif';
+        ctx.fillText('発行者（立替者）', innerX, footerY + 24);
+
+        ctx.fillStyle = pal.text;
+        ctx.font = 'bold 28px "Noto Sans JP", sans-serif';
+        ctx.fillText(state.issuerName || '（未入力）', innerX + 165, footerY + 26);
+
+        // 電子印鑑の描画
+        if (state.showStamp) {
+          const stampX = innerX + innerW - 56;
+          const stampY = footerY - 4;
+          const radius = 46;
+
+          ctx.save();
+          ctx.translate(stampX, stampY);
+          ctx.rotate((-4 * Math.PI) / 180);
+
+          ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
+          ctx.fillStyle = 'rgba(254, 242, 242, 0.35)';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = 'rgba(220, 38, 38, 0.85)';
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 14px "Noto Sans JP", sans-serif';
+          ctx.fillText(state.receiptStatus === 'paid' ? '受 領' : '精 算', 0, -14);
+
+          ctx.strokeStyle = 'rgba(220, 38, 38, 0.6)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(-26, -6);
+          ctx.lineTo(26, -6);
+          ctx.stroke();
+
+          const label = getStampLabel();
+          ctx.font = label.length >= 3
+            ? 'bold 18px "Noto Serif JP", serif'
+            : 'bold 22px "Noto Serif JP", serif';
+          ctx.fillText(label, 0, 20);
+          ctx.restore();
+        }
+
+        return canvas.toDataURL('image/png');
+      }
+
+      // 角丸矩形ヘルパー
+      function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      // 画像ダウンロード実行
+      function downloadDataUrl(dataUrl, filename) {
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+
+      // ローカル履歴管理
+      function loadHistory() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function saveHistoryToStorage(list) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+          updateHistoryBadge();
+        } catch (e) {
+          showToast('履歴の保存に失敗しました', 'error');
+        }
+      }
+
+      function updateHistoryBadge() {
+        const list = loadHistory();
+        el.historyBadge.textContent = list.length;
+      }
+
+      function saveCurrentToHistory() {
+        const list = loadHistory();
+        const calc = getCalculationData();
+        const entry = {
+          id: 'hist_' + Date.now(),
+          savedAt: new Date().toLocaleString('ja-JP'),
+          snapshot: JSON.parse(JSON.stringify(state)),
+          summary: {
+            eventName: state.eventName || '名称未設定の精算',
+            issueDate: state.issueDate,
+            totalAmount: calc.total,
+            guestCount: calc.guestCount,
+            status: state.receiptStatus
+          }
+        };
+        list.unshift(entry);
+        saveHistoryToStorage(list.slice(0, 30)); // 最大30件保持
+        showToast('現在の精算記録を履歴に保存しました');
+      }
+
+      function renderHistoryModal() {
+        const list = loadHistory();
+        el.historyListContainer.innerHTML = '';
+
+        if (list.length === 0) {
+          el.historyListContainer.innerHTML = `
+            <div class="text-center py-12 text-slate-400 text-sm">
+              保存された履歴はまだありません。<br>「履歴に保存」ボタンから記録を残せます。
+            </div>
+          `;
+          return;
+        }
+
+        list.forEach((item) => {
+          const card = document.createElement('div');
+          card.className = 'bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs';
+          card.innerHTML = `
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm text-slate-900">${escapeHtml(item.summary.eventName)}</span>
+                <span class="text-[11px] px-2 py-0.5 rounded-full ${item.summary.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'} font-bold">
+                  ${item.summary.status === 'paid' ? '受領済' : '請求中'}
+                </span>
+              </div>
+              <div class="text-xs text-slate-500">
+                発行日: ${escapeHtml(item.summary.issueDate)} ｜ 総額: <strong class="text-slate-800">${formatYen(item.summary.totalAmount)}</strong> ｜ 対象: ${item.summary.guestCount}名
+              </div>
+              <div class="text-[11px] text-slate-400">保存日時: ${escapeHtml(item.savedAt)}</div>
+            </div>
+            <div class="flex items-center gap-2 self-end sm:self-center">
+              <button type="button" data-id="${item.id}" class="load-history-btn px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
+                呼び出す
+              </button>
+              <button type="button" data-id="${item.id}" class="delete-history-btn px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 hover:text-rose-600 text-slate-500 text-xs transition">
+                削除
+              </button>
+            </div>
+          `;
+          el.historyListContainer.appendChild(card);
+        });
+      }
+
+      // stateをフォーム入力値へ同期
+      function syncFormFromState() {
+        el.issueDate.value = state.issueDate;
+        el.issuerName.value = state.issuerName;
+        el.eventName.value = state.eventName;
+        el.totalAmount.value = state.totalAmount;
+        el.peopleCount.value = state.peopleCount;
+        el.roundingRule.value = state.roundingRule;
+        el.receiptStatus.value = state.receiptStatus;
+        el.paymentMethod.value = state.paymentMethod;
+        el.provisoText.value = state.provisoText;
+        el.showStamp.checked = state.showStamp;
+        el.stampText.value = state.stampText;
+        el.layoutMode.value = state.layoutMode;
+        el.themeMode.value = state.themeMode;
+
+        setSplitModeUI(state.splitMode);
+        renderMemberInputs();
+        renderReceiptPreview();
+      }
+
+      function setSplitModeUI(mode) {
+        state.splitMode = mode;
+        if (mode === 'equal') {
+          el.modeEqualBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm transition';
+          el.modeCustomBtn.className = 'py-2 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition';
+          el.equalModePanel.classList.remove('hidden');
+          el.customModePanel.classList.add('hidden');
+        } else {
+          el.modeCustomBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm transition';
+          el.modeEqualBtn.className = 'py-2 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition';
+          el.customModePanel.classList.remove('hidden');
+          el.equalModePanel.classList.add('hidden');
+        }
+      }
+
+      // イベントリスナー登録
+      function bindEvents() {
+        el.issueDate.addEventListener('input', (e) => { state.issueDate = e.target.value; renderReceiptPreview(); });
+        el.issuerName.addEventListener('input', (e) => { state.issuerName = e.target.value; renderReceiptPreview(); });
+        el.eventName.addEventListener('input', (e) => { state.eventName = e.target.value; renderReceiptPreview(); });
+        el.totalAmount.addEventListener('input', (e) => { state.totalAmount = e.target.value; renderReceiptPreview(); });
+        el.peopleCount.addEventListener('input', (e) => { state.peopleCount = e.target.value; renderReceiptPreview(); });
+        el.roundingRule.addEventListener('change', (e) => { state.roundingRule = e.target.value; renderReceiptPreview(); });
+        el.receiptStatus.addEventListener('change', (e) => { state.receiptStatus = e.target.value; renderReceiptPreview(); });
+        el.paymentMethod.addEventListener('change', (e) => { state.paymentMethod = e.target.value; renderReceiptPreview(); });
+        el.provisoText.addEventListener('input', (e) => { state.provisoText = e.target.value; renderReceiptPreview(); });
+        el.showStamp.addEventListener('change', (e) => { state.showStamp = e.target.checked; renderReceiptPreview(); });
+        el.stampText.addEventListener('input', (e) => { state.stampText = e.target.value; renderReceiptPreview(); });
+        el.layoutMode.addEventListener('change', (e) => { state.layoutMode = e.target.value; renderReceiptPreview(); });
+        el.themeMode.addEventListener('change', (e) => { state.themeMode = e.target.value; renderReceiptPreview(); });
+
+        // 計算モード切替
+        el.modeEqualBtn.addEventListener('click', () => { setSplitModeUI('equal'); renderReceiptPreview(); });
+        el.modeCustomBtn.addEventListener('click', () => { setSplitModeUI('custom'); renderReceiptPreview(); });
+
+        // 均等割りメンバー追加・編集・削除
+        el.btnAddEqualMember.addEventListener('click', () => {
+          state.equalMembers.push({ id: 'm_' + Date.now(), name: '' });
+          renderMemberInputs();
+          renderReceiptPreview();
+        });
+
+        el.equalMembersList.addEventListener('input', (e) => {
+          if (e.target.classList.contains('equal-member-input')) {
+            const idx = Number(e.target.dataset.idx);
+            state.equalMembers[idx].name = e.target.value;
+            renderReceiptPreview();
+          }
+        });
+
+        el.equalMembersList.addEventListener('click', (e) => {
+          const btn = e.target.closest('.remove-equal-member');
+          if (btn) {
+            const idx = Number(btn.dataset.idx);
+            state.equalMembers.splice(idx, 1);
+            renderMemberInputs();
+            renderReceiptPreview();
+          }
+        });
+
+        // 個別指定メンバー追加・編集・削除
+        el.btnAddCustomMember.addEventListener('click', () => {
+          state.customMembers.push({ id: 'c_' + Date.now(), name: '', amount: 0 });
+          renderMemberInputs();
+          renderReceiptPreview();
+        });
+
+        el.customMembersList.addEventListener('input', (e) => {
+          const idx = Number(e.target.dataset.idx);
+          if (e.target.classList.contains('custom-member-name')) {
+            state.customMembers[idx].name = e.target.value;
+            renderReceiptPreview();
+          } else if (e.target.classList.contains('custom-member-amount')) {
+            state.customMembers[idx].amount = Number(e.target.value) || 0;
+            renderReceiptPreview();
+          }
+        });
+
+        el.customMembersList.addEventListener('click', (e) => {
+          const btn = e.target.closest('.remove-custom-member');
+          if (btn) {
+            const idx = Number(btn.dataset.idx);
+            state.customMembers.splice(idx, 1);
+            renderMemberInputs();
+            renderReceiptPreview();
+          }
+        });
+
+        // 宛名切替ナビゲーション
+        el.recipientSelector.addEventListener('change', (e) => {
+          state.selectedRecipientIndex = Number(e.target.value) || 0;
+          renderReceiptPreview();
+        });
+
+        el.btnPrevRecipient.addEventListener('click', () => {
+          const calc = getCalculationData();
+          state.selectedRecipientIndex = (state.selectedRecipientIndex - 1 + calc.recipients.length) % calc.recipients.length;
+          renderReceiptPreview();
+        });
+
+        el.btnNextRecipient.addEventListener('click', () => {
+          const calc = getCalculationData();
+          state.selectedRecipientIndex = (state.selectedRecipientIndex + 1) % calc.recipients.length;
+          renderReceiptPreview();
+        });
+
+        // PNG画像保存
+        el.btnDownloadPng.addEventListener('click', () => {
+          const calc = getCalculationData();
+          const current = calc.recipients[state.selectedRecipientIndex] || { name: '宛名なし', amount: 0 };
+          const dataUrl = renderReceiptToCanvas(current);
+          const safeName = current.name.replace(/[\\/:*?"<>|]/g, '_');
+          downloadDataUrl(dataUrl, `領収証_${safeName}様_${state.issueDate}.png`);
+          showToast(`${current.name}様の領収証画像をダウンロードしました`);
+        });
+
+        // 全員分まとめてPNG画像保存
+        el.btnBulkDownloadPng.addEventListener('click', () => {
+          const calc = getCalculationData();
+          calc.recipients.forEach((rec, i) => {
+            setTimeout(() => {
+              const dataUrl = renderReceiptToCanvas(rec);
+              const safeName = rec.name.replace(/[\\/:*?"<>|]/g, '_');
+              downloadDataUrl(dataUrl, `領収証_${safeName}様_${state.issueDate}.png`);
+            }, i * 350);
+          });
+          showToast(`${calc.recipients.length}名分の領収証画像を順番に保存します`);
+        });
+
+        // 印刷 / PDF保存
+        el.btnPrint.addEventListener('click', () => {
+          window.print();
+        });
+
+        // 履歴保存
+        el.btnSaveHistory.addEventListener('click', saveCurrentToHistory);
+
+        // サンプル入力ボタン
+        el.btnSampleFill.addEventListener('click', () => {
+          state.issueDate = new Date().toISOString().split('T')[0];
+          state.issuerName = '山田 太郎';
+          state.eventName = '居酒屋さくら プロジェクト打ち上げ';
+          state.totalAmount = 23800;
+          state.splitMode = 'equal';
+          state.peopleCount = 4;
+          state.roundingRule = 'ceil_100';
+          state.equalMembers = [
+            { id: 's1', name: '佐藤 健太' },
+            { id: 's2', name: '鈴木 美咲' },
+            { id: 's3', name: '高橋 誠' }
+          ];
+          state.receiptStatus = 'paid';
+          state.paymentMethod = 'PayPay';
+          state.provisoText = 'プロジェクト打ち上げ 飲食代割り勘分として';
+          state.showStamp = true;
+          state.stampText = '';
+          state.receiptNo = generateReceiptNumber();
+          syncFormFromState();
+          showToast('サンプルデータを入力しました');
+        });
+
+        // 履歴モーダル開閉
+        el.btnOpenHistory.addEventListener('click', () => {
+          renderHistoryModal();
+          el.historyModal.classList.remove('hidden');
+        });
+
+        el.btnCloseHistory.addEventListener('click', () => {
+          el.historyModal.classList.add('hidden');
+        });
+
+        el.historyModal.addEventListener('click', (e) => {
+          if (e.target === el.historyModal) el.historyModal.classList.add('hidden');
+        });
+
+        el.historyListContainer.addEventListener('click', (e) => {
+          const loadBtn = e.target.closest('.load-history-btn');
+          const delBtn = e.target.closest('.delete-history-btn');
+
+          if (loadBtn) {
+            const id = loadBtn.dataset.id;
+            const list = loadHistory();
+            const found = list.find((item) => item.id === id);
+            if (found && found.snapshot) {
+              Object.assign(state, found.snapshot);
+              syncFormFromState();
+              el.historyModal.classList.add('hidden');
+              showToast('履歴データを読み込みました');
+            }
+          } else if (delBtn) {
+            const id = delBtn.dataset.id;
+            const list = loadHistory().filter((item) => item.id !== id);
+            saveHistoryToStorage(list);
+            renderHistoryModal();
+            showToast('履歴を削除しました');
+          }
+        });
+
+        // モバイルタブ切り替え
+        el.tabEditBtn.addEventListener('click', () => {
+          el.editorPane.classList.remove('hidden');
+          el.previewPane.classList.add('hidden');
+          el.tabEditBtn.className = 'flex-1 py-2.5 text-sm font-bold text-slate-900 border-b-2 border-slate-900 bg-white transition';
+          el.tabPreviewBtn.className = 'flex-1 py-2.5 text-sm font-medium text-slate-500 border-b-2 border-transparent transition';
+        });
+
+        el.tabPreviewBtn.addEventListener('click', () => {
+          el.editorPane.classList.add('hidden');
+          el.previewPane.classList.remove('hidden');
+          el.tabPreviewBtn.className = 'flex-1 py-2.5 text-sm font-bold text-slate-900 border-b-2 border-slate-900 bg-white transition';
+          el.tabEditBtn.className = 'flex-1 py-2.5 text-sm font-medium text-slate-500 border-b-2 border-transparent transition';
+          renderReceiptPreview();
+        });
+      }
+
+      // 初期化
+      function init() {
+        state.issuerName = '山田 太郎';
+        state.eventName = 'カフェ＆ダイニング ランチ会';
+        bindEvents();
+        syncFormFromState();
+        updateHistoryBadge();
+
+        if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js').catch(() => {});
+          });
+        }
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
