@@ -1,0 +1,25 @@
+{
+  "name": "割り勘精算・領収証メーカー",
+  "short_name": "割り勘領収証",
+  "description": "立て替え払いの割り勘精算と記録用領収証をかんたん作成",
+  "id": "./code_artifact.html",
+  "start_url": "./code_artifact.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f172a",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
