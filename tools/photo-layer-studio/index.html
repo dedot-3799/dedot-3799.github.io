@@ -1,0 +1,1729 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>画像レイヤー合成スタジオ - Layer Compositor</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome (アイコン) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+          },
+          colors: {
+            dark: {
+              900: '#0f1115',
+              800: '#161920',
+              700: '#1e222b',
+              600: '#282d39',
+              500: '#363d4e',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #161920;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #363d4e;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4b5563;
+    }
+
+    /* 透過を示す市松模様背景 */
+    .checkerboard {
+      background-color: #1a1d24;
+      background-image: 
+        linear-gradient(45deg, #252932 25%, transparent 25%), 
+        linear-gradient(-45deg, #252932 25%, transparent 25%), 
+        linear-gradient(45deg, transparent 75%, #252932 75%), 
+        linear-gradient(-45deg, transparent 75%, #252932 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+
+    /* スライダーのスタイリング */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #282d39;
+      height: 5px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #3b82f6;
+      cursor: pointer;
+      transition: transform 0.1s, background-color 0.1s;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #60a5fa;
+    }
+  </style>
+</head>
+<body class="bg-dark-900 text-gray-200 font-sans h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- ヘッダー -->
+  <header class="bg-dark-800 border-b border-dark-600 px-4 py-2.5 flex items-center justify-between shrink-0 z-20">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
+        <i class="fa-solid fa-layer-group text-white text-sm"></i>
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold text-white tracking-wide">画像レイヤー合成スタジオ</h1>
+        <p class="text-[11px] text-gray-400 hidden sm:block">ブラウザ完結・高速レイヤー合成ツール</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <!-- 画像追加ボタン -->
+      <label class="cursor-pointer bg-dark-700 hover:bg-dark-600 text-gray-200 border border-dark-500 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-2 shadow-sm">
+        <i class="fa-solid fa-plus text-blue-400"></i>
+        <span>画像を追加</span>
+        <input type="file" id="fileInput" accept="image/*" multiple class="hidden">
+      </label>
+
+      <!-- 出力モーダルを開くボタン -->
+      <button id="openExportBtn" class="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-2 shadow-lg shadow-blue-600/20">
+        <i class="fa-solid fa-download"></i>
+        <span>画像を保存</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- メインワークスペース -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+    
+    <!-- 左側：プレビューキャンバスエリア -->
+    <section id="canvasContainer" class="flex-1 relative bg-dark-900 flex items-center justify-center overflow-hidden min-h-[45vh] lg:min-h-0">
+      <!-- メイン描画キャンバス -->
+      <canvas id="editorCanvas" class="w-full h-full block touch-none"></canvas>
+
+      <!-- 初期ドロップ案内オーバーレイ（レイヤーが0個の時表示） -->
+      <div id="emptyDropZone" class="absolute inset-4 sm:inset-8 border-2 border-dashed border-dark-500 rounded-2xl flex flex-col items-center justify-center p-6 text-center bg-dark-800/40 backdrop-blur-sm transition-colors">
+        <div class="w-16 h-16 rounded-2xl bg-dark-700 flex items-center justify-center mb-4 text-blue-400 shadow-inner">
+          <i class="fa-regular fa-images text-3xl"></i>
+        </div>
+        <h2 class="text-base sm:text-lg font-semibold text-white mb-2">ここに画像をドラッグ＆ドロップ</h2>
+        <p class="text-xs sm:text-sm text-gray-400 max-w-md mb-5 leading-relaxed">
+          複数枚の画像を一度に読み込めます。<br>
+          クリップボードからの貼り付け（<kbd class="px-1.5 py-0.5 bg-dark-700 border border-dark-500 rounded text-gray-300 font-mono text-xs">Ctrl+V</kbd> / <kbd class="px-1.5 py-0.5 bg-dark-700 border border-dark-500 rounded text-gray-300 font-mono text-xs">Cmd+V</kbd>）にも対応しています。
+        </p>
+        <label class="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition shadow-lg shadow-blue-600/20 flex items-center gap-2">
+          <i class="fa-solid fa-folder-open"></i>
+          <span>ファイルを選択して開始</span>
+          <input type="file" id="emptyFileInput" accept="image/*" multiple class="hidden">
+        </label>
+      </div>
+
+      <!-- ドラッグオーバー時のハイライト枠 -->
+      <div id="dragOverlay" class="hidden absolute inset-3 border-2 border-blue-500 bg-blue-500/10 rounded-2xl pointer-events-none z-30 flex items-center justify-center backdrop-blur-[2px]">
+        <div class="bg-dark-800/90 border border-blue-500/50 px-6 py-4 rounded-xl shadow-2xl flex items-center gap-3">
+          <i class="fa-solid fa-cloud-arrow-up text-2xl text-blue-400 animate-bounce"></i>
+          <span class="text-white font-semibold">ドロップしてレイヤーに追加</span>
+        </div>
+      </div>
+
+      <!-- キャンバス下部フローティングバー（ズーム・表示操作・ガイド） -->
+      <div class="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- 操作ヒント -->
+        <div class="bg-dark-800/85 backdrop-blur-md border border-dark-600 px-3 py-1.5 rounded-lg text-[11px] text-gray-400 hidden sm:flex items-center gap-3 pointer-events-auto shadow-lg">
+          <span><i class="fa-solid fa-arrows-up-down-left-right text-gray-300 mr-1"></i>ドラッグ: 移動</span>
+          <span><i class="fa-solid fa-up-right-and-down-left-from-center text-gray-300 mr-1"></i>四隅ハンドル / ホイール: 拡縮</span>
+          <span><i class="fa-solid fa-rotate text-gray-300 mr-1"></i>上部ハンドル: 回転</span>
+        </div>
+
+        <!-- ビューポートコントロール -->
+        <div class="bg-dark-800/90 backdrop-blur-md border border-dark-600 p-1 rounded-lg flex items-center gap-1 pointer-events-auto shadow-lg ml-auto">
+          <button id="toggleGuidesBtn" title="バウンディングボックス表示切替" class="p-1.5 rounded hover:bg-dark-600 text-blue-400 transition text-xs px-2 flex items-center gap-1">
+            <i class="fa-solid fa-vector-square"></i>
+            <span class="hidden md:inline">枠表示</span>
+          </button>
+          <div class="w-px h-4 bg-dark-600"></div>
+          <button id="zoomOutBtn" title="表示を縮小" class="w-7 h-7 rounded hover:bg-dark-600 text-gray-300 flex items-center justify-center transition">
+            <i class="fa-solid fa-magnifying-glass-minus text-xs"></i>
+          </button>
+          <span id="viewZoomLabel" class="text-xs font-mono text-gray-300 px-1.5 min-w-[46px] text-center">100%</span>
+          <button id="zoomInBtn" title="表示を拡大" class="w-7 h-7 rounded hover:bg-dark-600 text-gray-300 flex items-center justify-center transition">
+            <i class="fa-solid fa-magnifying-glass-plus text-xs"></i>
+          </button>
+          <button id="zoomFitBtn" title="画面に合わせる" class="px-2 h-7 rounded hover:bg-dark-600 text-gray-300 text-xs transition font-medium">
+            全体表示
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側：操作パネル（レイヤー管理 ＋ プロパティ調整） -->
+    <aside class="w-full lg:w-[370px] xl:w-[400px] bg-dark-800 border-t lg:border-t-0 lg:border-l border-dark-600 flex flex-col h-[55vh] lg:h-full shrink-0 z-10">
+      
+      <!-- モバイル用タブ切り替え（スマホ画面での省スペース化） -->
+      <div class="flex lg:hidden border-b border-dark-600 bg-dark-900/50 shrink-0">
+        <button id="tabBtnLayers" class="flex-1 py-2 text-xs font-semibold text-blue-400 border-b-2 border-blue-500 flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-layer-group"></i> レイヤー (<span id="mobileLayerCount">0</span>)
+        </button>
+        <button id="tabBtnProps" class="flex-1 py-2 text-xs font-semibold text-gray-400 border-b-2 border-transparent flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-sliders"></i> レイヤー調整
+        </button>
+      </div>
+
+      <!-- パネル内部コンテナ -->
+      <div class="flex-1 flex flex-col overflow-hidden">
+        
+        <!-- 1. レイヤーリストセクション -->
+        <div id="panelLayers" class="flex-1 lg:flex-none lg:h-[42%] flex flex-col border-b border-dark-600 overflow-hidden">
+          <div class="px-3.5 py-2.5 bg-dark-800 border-b border-dark-700 flex items-center justify-between shrink-0">
+            <div class="flex items-center gap-2">
+              <i class="fa-solid fa-layer-group text-blue-400 text-xs"></i>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-gray-300">レイヤー一覧</h2>
+              <span id="layerCountBadge" class="bg-dark-700 text-gray-300 text-[11px] font-mono px-1.5 py-0.5 rounded-full">0</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button id="layerUpBtn" title="選択レイヤーを前面へ" disabled class="p-1.5 rounded bg-dark-700 hover:bg-dark-600 disabled:opacity-30 disabled:pointer-events-none text-gray-300 transition text-xs">
+                <i class="fa-solid fa-arrow-up"></i>
+              </button>
+              <button id="layerDownBtn" title="選択レイヤーを背面へ" disabled class="p-1.5 rounded bg-dark-700 hover:bg-dark-600 disabled:opacity-30 disabled:pointer-events-none text-gray-300 transition text-xs">
+                <i class="fa-solid fa-arrow-down"></i>
+              </button>
+              <button id="layerDuplicateBtn" title="レイヤーを複製" disabled class="p-1.5 rounded bg-dark-700 hover:bg-dark-600 disabled:opacity-30 disabled:pointer-events-none text-gray-300 transition text-xs">
+                <i class="fa-regular fa-copy"></i>
+              </button>
+              <button id="layerDeleteBtn" title="レイヤーを削除" disabled class="p-1.5 rounded bg-dark-700 hover:bg-red-900/50 hover:text-red-400 disabled:opacity-30 disabled:pointer-events-none text-gray-300 transition text-xs">
+                <i class="fa-regular fa-trash-can"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- レイヤーアイテムのスクロールリスト -->
+          <div id="layerList" class="flex-1 overflow-y-auto p-2 space-y-1.5">
+            <!-- JSで動的に描画 -->
+            <div class="h-full flex flex-col items-center justify-center text-gray-500 text-xs py-6">
+              <p>レイヤーがありません</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. 選択レイヤーの調整セクション -->
+        <div id="panelProps" class="hidden lg:flex flex-1 flex-col overflow-hidden bg-dark-800/60">
+          <div class="px-3.5 py-2.5 bg-dark-800 border-b border-dark-700 flex items-center justify-between shrink-0">
+            <div class="flex items-center gap-2">
+              <i class="fa-solid fa-sliders text-blue-400 text-xs"></i>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-gray-300">プロパティ調整</h2>
+            </div>
+            <button id="resetTransformBtn" disabled class="text-[11px] text-blue-400 hover:text-blue-300 disabled:opacity-30 disabled:pointer-events-none transition">
+              変形をリセット
+            </button>
+          </div>
+
+          <!-- プロパティコントロール群 -->
+          <div id="propertiesForm" class="flex-1 overflow-y-auto p-3.5 space-y-4 opacity-40 pointer-events-none transition-opacity">
+            
+            <!-- ブレンドモード & 不透明度 -->
+            <div class="bg-dark-700/50 border border-dark-600/80 rounded-xl p-3 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-xs text-gray-300 font-medium shrink-0">ブレンドモード</label>
+                <select id="blendModeSelect" class="bg-dark-800 border border-dark-500 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500 w-40">
+                  <option value="source-over">通常 (Normal)</option>
+                  <option value="multiply">乗算 (Multiply)</option>
+                  <option value="screen">スクリーン (Screen)</option>
+                  <option value="overlay">オーバーレイ (Overlay)</option>
+                  <option value="darken">比較(暗) (Darken)</option>
+                  <option value="lighten">比較(明) (Lighten)</option>
+                  <option value="color-dodge">覆い焼きカラー</option>
+                  <option value="color-burn">焼き込みカラー</option>
+                  <option value="hard-light">ハードライト</option>
+                  <option value="soft-light">ソフトライト</option>
+                  <option value="difference">差の絶対値 (Difference)</option>
+                  <option value="exclusion">除外 (Exclusion)</option>
+                  <option value="hue">色相 (Hue)</option>
+                  <option value="saturation">彩度 (Saturation)</option>
+                  <option value="color">カラー (Color)</option>
+                  <option value="luminosity">輝度 (Luminosity)</option>
+                </select>
+              </div>
+
+              <div>
+                <div class="flex justify-between items-center mb-1.5">
+                  <label class="text-xs text-gray-300 font-medium">不透明度</label>
+                  <div class="flex items-center gap-1">
+                    <input type="number" id="opacityNum" min="0" max="100" value="100" class="w-14 bg-dark-800 border border-dark-500 rounded px-1.5 py-0.5 text-right text-xs font-mono text-white focus:outline-none focus:border-blue-500">
+                    <span class="text-xs text-gray-400">%</span>
+                  </div>
+                </div>
+                <input type="range" id="opacityRange" min="0" max="100" value="100" class="w-full">
+              </div>
+            </div>
+
+            <!-- 位置 (X / Y) と 中央揃え -->
+            <div class="bg-dark-700/50 border border-dark-600/80 rounded-xl p-3 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-gray-300 font-medium">位置 (X / Y)</span>
+                <div class="flex items-center gap-1">
+                  <button id="centerXBtn" title="水平方向の中央に配置" class="px-2 py-1 rounded bg-dark-800 hover:bg-dark-600 border border-dark-500 text-[11px] text-gray-300 transition">
+                    左右中央
+                  </button>
+                  <button id="centerYBtn" title="垂直方向の中央に配置" class="px-2 py-1 rounded bg-dark-800 hover:bg-dark-600 border border-dark-500 text-[11px] text-gray-300 transition">
+                    上下中央
+                  </button>
+                  <button id="centerBothBtn" title="キャンバス中央に配置" class="px-2 py-1 rounded bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/40 text-[11px] text-blue-300 transition">
+                    中央
+                  </button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="flex items-center bg-dark-800 border border-dark-500 rounded-lg px-2 py-1">
+                  <span class="text-xs text-gray-400 font-mono mr-2">X</span>
+                  <input type="number" id="posXInput" step="1" value="0" class="w-full bg-transparent text-right text-xs font-mono text-white focus:outline-none">
+                  <span class="text-[10px] text-gray-500 ml-1">px</span>
+                </div>
+                <div class="flex items-center bg-dark-800 border border-dark-500 rounded-lg px-2 py-1">
+                  <span class="text-xs text-gray-400 font-mono mr-2">Y</span>
+                  <input type="number" id="posYInput" step="1" value="0" class="w-full bg-transparent text-right text-xs font-mono text-white focus:outline-none">
+                  <span class="text-[10px] text-gray-500 ml-1">px</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 拡大率 (縦横比ロック対応) -->
+            <div class="bg-dark-700/50 border border-dark-600/80 rounded-xl p-3 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-gray-300 font-medium">拡大率 (%)</span>
+                <div class="flex items-center gap-1.5">
+                  <button id="fitToCanvasBtn" class="px-2 py-0.5 rounded bg-dark-800 hover:bg-dark-600 border border-dark-500 text-[11px] text-gray-300 transition">
+                    キャンバスにフィット
+                  </button>
+                  <button id="aspectLockBtn" title="縦横比の維持を切り替え" class="w-6 h-6 rounded bg-blue-600/20 border border-blue-500/50 text-blue-400 flex items-center justify-center text-xs transition">
+                    <i class="fa-solid fa-link"></i>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 統合スケールスライダー（縦横比ロック時メイン） -->
+              <div class="space-y-2">
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="flex items-center bg-dark-800 border border-dark-500 rounded-lg px-2 py-1">
+                    <span class="text-[11px] text-gray-400 mr-1.5">幅</span>
+                    <input type="number" id="scaleXNum" min="1" max="1000" step="1" value="100" class="w-full bg-transparent text-right text-xs font-mono text-white focus:outline-none">
+                    <span class="text-[10px] text-gray-500 ml-1">%</span>
+                  </div>
+                  <div class="flex items-center bg-dark-800 border border-dark-500 rounded-lg px-2 py-1">
+                    <span class="text-[11px] text-gray-400 mr-1.5">高さ</span>
+                    <input type="number" id="scaleYNum" min="1" max="1000" step="1" value="100" class="w-full bg-transparent text-right text-xs font-mono text-white focus:outline-none">
+                    <span class="text-[10px] text-gray-500 ml-1">%</span>
+                  </div>
+                </div>
+                <input type="range" id="scaleRange" min="5" max="300" value="100" class="w-full">
+              </div>
+            </div>
+
+            <!-- 回転 & 反転 -->
+            <div class="bg-dark-700/50 border border-dark-600/80 rounded-xl p-3 space-y-3">
+              <div>
+                <div class="flex justify-between items-center mb-1.5">
+                  <label class="text-xs text-gray-300 font-medium">回転角度</label>
+                  <div class="flex items-center gap-1.5">
+                    <button id="resetRotationBtn" title="角度を0°に戻す" class="px-1.5 py-0.5 rounded bg-dark-800 hover:bg-dark-600 border border-dark-500 text-[10px] text-gray-300 transition">
+                      0°リセット
+                    </button>
+                    <input type="number" id="rotationNum" min="-180" max="180" step="1" value="0" class="w-14 bg-dark-800 border border-dark-500 rounded px-1.5 py-0.5 text-right text-xs font-mono text-white focus:outline-none focus:border-blue-500">
+                    <span class="text-xs text-gray-400">°</span>
+                  </div>
+                </div>
+                <input type="range" id="rotationRange" min="-180" max="180" value="0" class="w-full">
+              </div>
+
+              <div class="pt-1 border-t border-dark-600/60 flex items-center justify-between">
+                <span class="text-xs text-gray-300 font-medium">反転</span>
+                <div class="flex items-center gap-2">
+                  <button id="flipHBtn" class="px-3 py-1.5 rounded-lg bg-dark-800 hover:bg-dark-600 border border-dark-500 text-xs text-gray-200 flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-left-right text-blue-400"></i>
+                    <span>左右反転</span>
+                  </button>
+                  <button id="flipVBtn" class="px-3 py-1.5 rounded-lg bg-dark-800 hover:bg-dark-600 border border-dark-500 text-xs text-gray-200 flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-up-down text-blue-400"></i>
+                    <span>上下反転</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- 下部ステータスバー：出力キャンバスサイズ表示＆クイック設定 -->
+      <div class="px-3.5 py-2 bg-dark-900 border-t border-dark-600 flex items-center justify-between text-xs shrink-0">
+        <div class="flex items-center gap-1.5 text-gray-400">
+          <i class="fa-solid fa-crop-simple text-gray-500"></i>
+          <span>キャンバス:</span>
+          <span id="canvasSizeDisplay" class="font-mono text-gray-200 font-semibold">1280 × 720 px</span>
+        </div>
+        <button id="openCanvasSizeBtn" class="text-blue-400 hover:text-blue-300 font-medium transition flex items-center gap-1">
+          <i class="fa-solid fa-pen-to-square"></i> サイズ変更
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- モーダル：キャンバスサイズ＆保存設定 -->
+  <div id="exportModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-dark-800 border border-dark-600 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in">
+      <div class="px-5 py-4 border-b border-dark-600 flex items-center justify-between">
+        <h3 class="text-base font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-file-export text-blue-400"></i>
+          <span id="modalTitle">キャンバス設定・画像の保存</span>
+        </h3>
+        <button id="closeModalBtn" class="text-gray-400 hover:text-white w-7 h-7 rounded-lg hover:bg-dark-700 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-5">
+        <!-- 出力キャンバスサイズ設定 -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold uppercase tracking-wider text-gray-300">出力キャンバスサイズ</label>
+            <button id="fitCanvasToBaseBtn" class="text-xs bg-dark-700 hover:bg-dark-600 border border-dark-500 text-blue-300 px-2.5 py-1 rounded-lg transition">
+              ベース画像に合わせる
+            </button>
+          </div>
+          
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] text-gray-400 mb-1">幅 (Width px)</label>
+              <input type="number" id="exportWidthInput" min="1" max="8192" value="1280" class="w-full bg-dark-900 border border-dark-500 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-blue-500">
+            </div>
+            <div>
+              <label class="block text-[11px] text-gray-400 mb-1">高さ (Height px)</label>
+              <input type="number" id="exportHeightInput" min="1" max="8192" value="720" class="w-full bg-dark-900 border border-dark-500 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-blue-500">
+            </div>
+          </div>
+
+          <!-- プリセットサイズ -->
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            <button type="button" data-w="1920" data-h="1080" class="preset-size-btn px-2 py-1 rounded bg-dark-700 hover:bg-dark-600 text-[11px] text-gray-300 font-mono transition">1920×1080</button>
+            <button type="button" data-w="1280" data-h="720" class="preset-size-btn px-2 py-1 rounded bg-dark-700 hover:bg-dark-600 text-[11px] text-gray-300 font-mono transition">1280×720</button>
+            <button type="button" data-w="1080" data-h="1080" class="preset-size-btn px-2 py-1 rounded bg-dark-700 hover:bg-dark-600 text-[11px] text-gray-300 font-mono transition">1080×1080</button>
+            <button type="button" data-w="1080" data-h="1920" class="preset-size-btn px-2 py-1 rounded bg-dark-700 hover:bg-dark-600 text-[11px] text-gray-300 font-mono transition">1080×1920</button>
+          </div>
+        </div>
+
+        <hr class="border-dark-600">
+
+        <!-- ファイル形式・背景色設定 -->
+        <div id="exportFormatSection" class="space-y-3">
+          <label class="block text-xs font-bold uppercase tracking-wider text-gray-300">ファイル形式</label>
+          <div class="grid grid-cols-2 gap-2.5">
+            <label class="cursor-pointer border border-blue-500 bg-blue-500/10 rounded-xl p-3 flex items-start gap-2.5 transition" id="formatPngCard">
+              <input type="radio" name="exportFormat" value="image/png" checked class="mt-0.5 accent-blue-500">
+              <div>
+                <div class="text-sm font-bold text-white">PNG</div>
+                <div class="text-[11px] text-gray-400">透過背景を維持・高画質</div>
+              </div>
+            </label>
+            <label class="cursor-pointer border border-dark-600 bg-dark-700/40 rounded-xl p-3 flex items-start gap-2.5 transition" id="formatJpegCard">
+              <input type="radio" name="exportFormat" value="image/jpeg" class="mt-0.5 accent-blue-500">
+              <div>
+                <div class="text-sm font-bold text-white">JPEG</div>
+                <div class="text-[11px] text-gray-400">軽量・背景色を指定</div>
+              </div>
+            </label>
+          </div>
+
+          <!-- JPEG用背景色＆画質オプション -->
+          <div id="jpegOptionsBox" class="hidden bg-dark-900/70 border border-dark-600 rounded-xl p-3 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-gray-300">背景色（透過部分の塗りつぶし）</span>
+              <div class="flex items-center gap-2">
+                <input type="color" id="jpegBgColor" value="#ffffff" class="w-7 h-7 rounded cursor-pointer bg-transparent border-0">
+                <span id="jpegBgColorLabel" class="text-xs font-mono text-gray-400 uppercase">#FFFFFF</span>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-gray-300">JPEG 画質</span>
+                <span id="jpegQualityLabel" class="font-mono text-gray-300">92%</span>
+              </div>
+              <input type="range" id="jpegQualityRange" min="10" max="100" value="92" class="w-full">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-dark-900 border-t border-dark-600 flex items-center justify-end gap-2.5">
+        <button id="applyCanvasSizeBtn" class="px-4 py-2 rounded-xl bg-dark-700 hover:bg-dark-600 text-gray-200 text-xs sm:text-sm font-medium transition">
+          サイズのみ適用
+        </button>
+        <button id="downloadImageBtn" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-blue-600/20 flex items-center gap-2 transition">
+          <i class="fa-solid fa-download"></i>
+          <span>ダウンロード</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知（alert()代替） -->
+  <div id="toastContainer" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /**
+     * 画像レイヤー合成スタジオ - メインアプリケーションロジック
+     * すべての処理をブラウザ内のHTML5 Canvas APIで完結させます。
+     */
+    (() => {
+      // ==========================================
+      // 1. アプリケーション状態管理
+      // ==========================================
+      const state = {
+        canvasWidth: 1280,
+        canvasHeight: 720,
+        layers: [], // 下から順（インデックス0が最背面、末尾が最前面）
+        selectedLayerId: null,
+        aspectLocked: true,
+        showGuides: true,
+        // ビューポート（プレビュー画面上のパン・ズーム）
+        view: {
+          scale: 1,
+          offsetX: 0,
+          offsetY: 0,
+          isPanning: false,
+          panStartX: 0,
+          panStartY: 0
+        },
+        // キャンバス上のインタラクション状態
+        interaction: {
+          mode: null, // 'move' | 'scale-tl' | 'scale-tr' | 'scale-br' | 'scale-bl' | 'rotate'
+          startMouseX: 0,
+          startMouseY: 0,
+          initialLayer: null
+        }
+      };
+
+      // キャンバス＆コンテキスト
+      const canvas = document.getElementById('editorCanvas');
+      const ctx = canvas.getContext('2d');
+      const canvasContainer = document.getElementById('canvasContainer');
+
+      // 透過チェック柄パターンをオフスクリーン生成（高速描画用）
+      let checkerPattern = null;
+      function createCheckerPattern() {
+        const pCanvas = document.createElement('canvas');
+        const size = 24;
+        pCanvas.width = size * 2;
+        pCanvas.height = size * 2;
+        const pCtx = pCanvas.getContext('2d');
+        pCtx.fillStyle = '#1e222b';
+        pCtx.fillRect(0, 0, size * 2, size * 2);
+        pCtx.fillStyle = '#282d39';
+        pCtx.fillRect(0, 0, size, size);
+        pCtx.fillRect(size, size, size, size);
+        checkerPattern = ctx.createPattern(pCanvas, 'repeat');
+      }
+
+      // ==========================================
+      // 2. ユーティリティ関数
+      // ==========================================
+      function generateId() {
+        return 'layer_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
+      }
+
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        const toast = document.createElement('div');
+        const colors = {
+          info: 'bg-dark-800 border-blue-500/50 text-white',
+          success: 'bg-dark-800 border-emerald-500/50 text-emerald-300',
+          error: 'bg-dark-800 border-red-500/50 text-red-300'
+        };
+        const icons = {
+          info: 'fa-circle-info text-blue-400',
+          success: 'fa-circle-check text-emerald-400',
+          error: 'fa-circle-exclamation text-red-400'
+        };
+        toast.className = `px-4 py-2.5 rounded-xl border shadow-xl text-xs sm:text-sm font-medium flex items-center gap-2.5 backdrop-blur-md transition-all duration-300 transform translate-y-0 opacity-100 ${colors[type] || colors.info}`;
+        toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${message}</span>`;
+        container.appendChild(toast);
+
+        setTimeout(() => {
+          toast.classList.add('opacity-0', '-translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 2600);
+      }
+
+      function getSelectedLayer() {
+        return state.layers.find(l => l.id === state.selectedLayerId) || null;
+      }
+
+      // ==========================================
+      // 3. 画像読み込み＆レイヤー追加
+      // ==========================================
+      function handleFiles(fileList) {
+        if (!fileList || fileList.length === 0) return;
+        const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+        if (files.length === 0) {
+          showToast('画像ファイルを選択してください', 'error');
+          return;
+        }
+
+        let loadedCount = 0;
+        const isFirstImport = state.layers.length === 0;
+
+        files.forEach((file, index) => {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            const img = new Image();
+            img.onload = () => {
+              // 最初の画像読み込み時はキャンバスサイズをその画像に自動調整
+              if (isFirstImport && loadedCount === 0) {
+                state.canvasWidth = img.naturalWidth;
+                state.canvasHeight = img.naturalHeight;
+                updateCanvasSizeUI();
+              }
+
+              // サムネイル生成（リスト表示の高速化）
+              const thumbCanvas = document.createElement('canvas');
+              thumbCanvas.width = 64;
+              thumbCanvas.height = 64;
+              const tCtx = thumbCanvas.getContext('2d');
+              const ratio = Math.min(64 / img.naturalWidth, 64 / img.naturalHeight);
+              const tw = img.naturalWidth * ratio;
+              const th = img.naturalHeight * ratio;
+              tCtx.drawImage(img, (64 - tw) / 2, (64 - th) / 2, tw, th);
+
+              // 新規レイヤーオブジェクト
+              const layer = {
+                id: generateId(),
+                name: file.name || `レイヤー ${state.layers.length + 1}`,
+                image: img,
+                thumbUrl: thumbCanvas.toDataURL(),
+                width: img.naturalWidth,
+                height: img.naturalHeight,
+                x: state.canvasWidth / 2,
+                y: state.canvasHeight / 2,
+                scaleX: 1,
+                scaleY: 1,
+                rotation: 0, // 度数 (-180 ~ 180)
+                opacity: 1,  // 0 ~ 1
+                blendMode: 'source-over',
+                flipH: false,
+                flipV: false,
+                visible: true
+              };
+
+              state.layers.push(layer);
+              state.selectedLayerId = layer.id;
+              loadedCount++;
+
+              if (loadedCount === files.length) {
+                if (isFirstImport) {
+                  fitViewToContainer();
+                }
+                updateAllUI();
+                render();
+                showToast(`${loadedCount}枚の画像を追加しました`, 'success');
+              }
+            };
+            img.src = e.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // ==========================================
+      // 4. 座標変換＆ヒットテスト（キャンバス上の直接操作）
+      // ==========================================
+      function resizeEditorCanvas() {
+        const rect = canvasContainer.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
+
+      // プレビュー画面全体をキャンバスにフィットさせる
+      function fitViewToContainer() {
+        const rect = canvasContainer.getBoundingClientRect();
+        const padding = 48;
+        const availW = Math.max(100, rect.width - padding * 2);
+        const availH = Math.max(100, rect.height - padding * 2);
+        const scale = Math.min(availW / state.canvasWidth, availH / state.canvasHeight, 1.5);
+        state.view.scale = scale;
+        state.view.offsetX = (rect.width - state.canvasWidth * scale) / 2;
+        state.view.offsetY = (rect.height - state.canvasHeight * scale) / 2;
+        updateViewZoomLabel();
+        render();
+      }
+
+      function updateViewZoomLabel() {
+        document.getElementById('viewZoomLabel').textContent = Math.round(state.view.scale * 100) + '%';
+      }
+
+      // スクリーン座標 -> 合成キャンバス座標
+      function screenToCanvas(sx, sy) {
+        return {
+          x: (sx - state.view.offsetX) / state.view.scale,
+          y: (sy - state.view.offsetY) / state.view.scale
+        };
+      }
+
+      // 合成キャンバス座標 -> レイヤーローカル座標（中心原点）
+      function canvasToLayerLocal(cx, cy, layer) {
+        const dx = cx - layer.x;
+        const dy = cy - layer.y;
+        const rad = (-layer.rotation * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        return {
+          x: dx * cos - dy * sin,
+          y: dx * sin + dy * cos
+        };
+      }
+
+      // 選択中レイヤーのハンドル位置（キャンバス座標系）を取得
+      function getLayerHandles(layer) {
+        const hw = (layer.width * layer.scaleX) / 2;
+        const hh = (layer.height * layer.scaleY) / 2;
+        const rad = (layer.rotation * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+
+        const transform = (lx, ly) => ({
+          x: layer.x + (lx * cos - ly * sin),
+          y: layer.y + (lx * sin + ly * cos)
+        });
+
+        const rotateDist = 28 / state.view.scale; // 画面上で常に約28px上
+        return {
+          tl: transform(-hw, -hh),
+          tr: transform(hw, -hh),
+          br: transform(hw, hh),
+          bl: transform(-hw, hh),
+          topCenter: transform(0, -hh),
+          rotate: transform(0, -hh - rotateDist)
+        };
+      }
+
+      // マウス位置のヒットテスト
+      function hitTest(cx, cy) {
+        const selected = getSelectedLayer();
+        const hitRadius = 12 / state.view.scale;
+
+        // 1. まず選択中レイヤーのハンドルをチェック
+        if (selected && selected.visible && state.showGuides) {
+          const handles = getLayerHandles(selected);
+          const dist = (p) => Math.hypot(cx - p.x, cy - p.y);
+
+          if (dist(handles.rotate) <= hitRadius * 1.2) return { type: 'rotate', layer: selected };
+          if (dist(handles.tl) <= hitRadius) return { type: 'scale-tl', layer: selected };
+          if (dist(handles.tr) <= hitRadius) return { type: 'scale-tr', layer: selected };
+          if (dist(handles.br) <= hitRadius) return { type: 'scale-br', layer: selected };
+          if (dist(handles.bl) <= hitRadius) return { type: 'scale-bl', layer: selected };
+        }
+
+        // 2. 前面から順にレイヤー本体をチェック
+        for (let i = state.layers.length - 1; i >= 0; i--) {
+          const layer = state.layers[i];
+          if (!layer.visible) continue;
+          const local = canvasToLayerLocal(cx, cy, layer);
+          const hw = (layer.width * layer.scaleX) / 2;
+          const hh = (layer.height * layer.scaleY) / 2;
+          if (Math.abs(local.x) <= hw && Math.abs(local.y) <= hh) {
+            return { type: 'move', layer };
+          }
+        }
+
+        return null;
+      }
+
+      // ==========================================
+      // 5. 描画エンジン（プレビュー＆出力共通）
+      // ==========================================
+      function drawCompositeLayers(targetCtx) {
+        state.layers.forEach(layer => {
+          if (!layer.visible) return;
+          targetCtx.save();
+          targetCtx.globalAlpha = Math.max(0, Math.min(1, layer.opacity));
+          targetCtx.globalCompositeOperation = layer.blendMode || 'source-over';
+
+          targetCtx.translate(layer.x, layer.y);
+          targetCtx.rotate((layer.rotation * Math.PI) / 180);
+          targetCtx.scale(
+            layer.scaleX * (layer.flipH ? -1 : 1),
+            layer.scaleY * (layer.flipV ? -1 : 1)
+          );
+
+          targetCtx.drawImage(
+            layer.image,
+            -layer.width / 2,
+            -layer.height / 2,
+            layer.width,
+            layer.height
+          );
+          targetCtx.restore();
+        });
+      }
+
+      function render() {
+        const rect = canvasContainer.getBoundingClientRect();
+        ctx.clearRect(0, 0, rect.width, rect.height);
+
+        // レイヤー0枚ならキャンバス非表示状態に任せる
+        if (state.layers.length === 0) return;
+
+        ctx.save();
+        // ビューポート変換
+        ctx.translate(state.view.offsetX, state.view.offsetY);
+        ctx.scale(state.view.scale, state.view.scale);
+
+        // キャンバス外枠のドロップシャドウ
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+        ctx.shadowBlur = 30 / state.view.scale;
+        ctx.shadowOffsetY = 10 / state.view.scale;
+        ctx.fillStyle = '#161920';
+        ctx.fillRect(0, 0, state.canvasWidth, state.canvasHeight);
+        ctx.restore();
+
+        // キャンバス領域クリップ＆市松模様（透過背景）
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, state.canvasWidth, state.canvasHeight);
+        ctx.clip();
+
+        if (!checkerPattern) createCheckerPattern();
+        ctx.fillStyle = checkerPattern;
+        ctx.fillRect(0, 0, state.canvasWidth, state.canvasHeight);
+
+        // 全レイヤー合成描画
+        drawCompositeLayers(ctx);
+        ctx.restore();
+
+        // キャンバス境界線
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.lineWidth = 1 / state.view.scale;
+        ctx.strokeRect(0, 0, state.canvasWidth, state.canvasHeight);
+
+        // 選択中レイヤーのバウンディングボックス＆操作ハンドル
+        const selected = getSelectedLayer();
+        if (selected && selected.visible && state.showGuides) {
+          const handles = getLayerHandles(selected);
+          const invScale = 1 / state.view.scale;
+
+          ctx.save();
+          // 外枠線
+          ctx.strokeStyle = '#3b82f6';
+          ctx.lineWidth = 1.5 * invScale;
+          ctx.beginPath();
+          ctx.moveTo(handles.tl.x, handles.tl.y);
+          ctx.lineTo(handles.tr.x, handles.tr.y);
+          ctx.lineTo(handles.br.x, handles.br.y);
+          ctx.lineTo(handles.bl.x, handles.bl.y);
+          ctx.closePath();
+          ctx.stroke();
+
+          // 回転ハンドルへの接続線
+          ctx.beginPath();
+          ctx.moveTo(handles.topCenter.x, handles.topCenter.y);
+          ctx.lineTo(handles.rotate.x, handles.rotate.y);
+          ctx.stroke();
+
+          // 四隅の拡縮ハンドル
+          const hSize = 8 * invScale;
+          [handles.tl, handles.tr, handles.br, handles.bl].forEach(pt => {
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 1.5 * invScale;
+            ctx.fillRect(pt.x - hSize / 2, pt.y - hSize / 2, hSize, hSize);
+            ctx.strokeRect(pt.x - hSize / 2, pt.y - hSize / 2, hSize, hSize);
+          });
+
+          // 上部の回転ハンドル（丸型）
+          ctx.beginPath();
+          ctx.arc(handles.rotate.x, handles.rotate.y, 5.5 * invScale, 0, Math.PI * 2);
+          ctx.fillStyle = '#3b82f6';
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5 * invScale;
+          ctx.stroke();
+
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      // ==========================================
+      // 6. マウス＆タッチインタラクションイベント
+      // ==========================================
+      function getPointerPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+          sx: clientX - rect.left,
+          sy: clientY - rect.top
+        };
+      }
+
+      function onPointerDown(e) {
+        if (state.layers.length === 0) return;
+        // 中クリックまたはSpaceキー押下時はパン移動
+        if (e.button === 1) {
+          e.preventDefault();
+          const { sx, sy } = getPointerPos(e);
+          state.view.isPanning = true;
+          state.view.panStartX = sx - state.view.offsetX;
+          state.view.panStartY = sy - state.view.offsetY;
+          canvas.style.cursor = 'grabbing';
+          return;
+        }
+
+        if (e.button !== undefined && e.button !== 0) return;
+
+        const { sx, sy } = getPointerPos(e);
+        const { x: cx, y: cy } = screenToCanvas(sx, sy);
+        const hit = hitTest(cx, cy);
+
+        if (hit) {
+          state.selectedLayerId = hit.layer.id;
+          state.interaction.mode = hit.type;
+          state.interaction.startMouseX = cx;
+          state.interaction.startMouseY = cy;
+          state.interaction.initialLayer = { ...hit.layer };
+          updateAllUI();
+          render();
+        } else {
+          // 空白部分ドラッグでパン移動
+          state.view.isPanning = true;
+          state.view.panStartX = sx - state.view.offsetX;
+          state.view.panStartY = sy - state.view.offsetY;
+          canvas.style.cursor = 'grabbing';
+        }
+      }
+
+      function onPointerMove(e) {
+        if (state.layers.length === 0) return;
+        const { sx, sy } = getPointerPos(e);
+
+        // パン移動中
+        if (state.view.isPanning) {
+          state.view.offsetX = sx - state.view.panStartX;
+          state.view.offsetY = sy - state.view.panStartY;
+          render();
+          return;
+        }
+
+        const { x: cx, y: cy } = screenToCanvas(sx, sy);
+
+        // レイヤー変形操作中
+        if (state.interaction.mode && state.interaction.initialLayer) {
+          const layer = getSelectedLayer();
+          const init = state.interaction.initialLayer;
+          if (!layer) return;
+
+          if (state.interaction.mode === 'move') {
+            layer.x = Math.round(init.x + (cx - state.interaction.startMouseX));
+            layer.y = Math.round(init.y + (cy - state.interaction.startMouseY));
+          } 
+          else if (state.interaction.mode === 'rotate') {
+            const angle = Math.atan2(cy - init.y, cx - init.x) * (180 / Math.PI) + 90;
+            let normAngle = ((angle + 180) % 360 + 360) % 360 - 180;
+            // Shiftキーで15度刻みスナップ
+            if (e.shiftKey) {
+              normAngle = Math.round(normAngle / 15) * 15;
+            }
+            layer.rotation = Math.round(normAngle);
+          } 
+          else if (state.interaction.mode.startsWith('scale-')) {
+            // 中心からの距離比でスケーリング
+            const initDist = Math.hypot(
+              state.interaction.startMouseX - init.x,
+              state.interaction.startMouseY - init.y
+            );
+            const currDist = Math.hypot(cx - init.x, cy - init.y);
+            if (initDist > 5) {
+              const ratio = Math.max(0.05, currDist / initDist);
+              layer.scaleX = Number((init.scaleX * ratio).toFixed(3));
+              layer.scaleY = Number((init.scaleY * ratio).toFixed(3));
+            }
+          }
+
+          syncPropertiesUI();
+          render();
+          return;
+        }
+
+        // ホバー時のカーソル変更
+        const hit = hitTest(cx, cy);
+        if (!hit) {
+          canvas.style.cursor = 'grab';
+        } else if (hit.type === 'move') {
+          canvas.style.cursor = 'move';
+        } else if (hit.type === 'rotate') {
+          canvas.style.cursor = 'crosshair';
+        } else {
+          canvas.style.cursor = 'nwse-resize';
+        }
+      }
+
+      function onPointerUp() {
+        state.view.isPanning = false;
+        state.interaction.mode = null;
+        state.interaction.initialLayer = null;
+        canvas.style.cursor = 'default';
+      }
+
+      // マウスホイール操作（選択レイヤーの拡縮、Ctrl押下時はビューズーム）
+      canvas.addEventListener('wheel', (e) => {
+        if (state.layers.length === 0) return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.06 : 0.94;
+
+        if (e.ctrlKey || e.metaKey) {
+          // プレビュー表示倍率の変更
+          const { sx, sy } = getPointerPos(e);
+          const newScale = Math.max(0.1, Math.min(5, state.view.scale * factor));
+          state.view.offsetX = sx - (sx - state.view.offsetX) * (newScale / state.view.scale);
+          state.view.offsetY = sy - (sy - state.view.offsetY) * (newScale / state.view.scale);
+          state.view.scale = newScale;
+          updateViewZoomLabel();
+          render();
+        } else {
+          // 選択レイヤーの拡大縮小
+          const layer = getSelectedLayer();
+          if (layer) {
+            layer.scaleX = Math.max(0.02, Math.min(20, Number((layer.scaleX * factor).toFixed(3))));
+            layer.scaleY = Math.max(0.02, Math.min(20, Number((layer.scaleY * factor).toFixed(3))));
+            syncPropertiesUI();
+            render();
+          }
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('mousedown', onPointerDown);
+      window.addEventListener('mousemove', onPointerMove);
+      window.addEventListener('mouseup', onPointerUp);
+
+      // タッチ操作（1本指移動＆2本指ピンチズーム・回転）
+      let initialPinchDist = null;
+      let initialPinchAngle = null;
+      let initialPinchLayer = null;
+
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          onPointerDown(e);
+        } else if (e.touches.length === 2) {
+          const layer = getSelectedLayer();
+          if (!layer) return;
+          state.interaction.mode = null;
+          state.view.isPanning = false;
+          const t1 = e.touches[0];
+          const t2 = e.touches[1];
+          initialPinchDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+          initialPinchAngle = Math.atan2(t2.clientY - t1.clientY, t2.clientX - t1.clientX) * (180 / Math.PI);
+          initialPinchLayer = { ...layer };
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (e.touches.length === 1) {
+          onPointerMove(e);
+        } else if (e.touches.length === 2 && initialPinchLayer) {
+          const layer = getSelectedLayer();
+          if (!layer) return;
+          const t1 = e.touches[0];
+          const t2 = e.touches[1];
+          const currDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+          const currAngle = Math.atan2(t2.clientY - t1.clientY, t2.clientX - t1.clientX) * (180 / Math.PI);
+
+          if (initialPinchDist > 10) {
+            const ratio = currDist / initialPinchDist;
+            layer.scaleX = Math.max(0.05, Number((initialPinchLayer.scaleX * ratio).toFixed(3)));
+            layer.scaleY = Math.max(0.05, Number((initialPinchLayer.scaleY * ratio).toFixed(3)));
+          }
+          const deltaAngle = currAngle - initialPinchAngle;
+          let newRot = initialPinchLayer.rotation + deltaAngle;
+          newRot = ((newRot + 180) % 360 + 360) % 360 - 180;
+          layer.rotation = Math.round(newRot);
+
+          syncPropertiesUI();
+          render();
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchend', () => {
+        initialPinchDist = null;
+        initialPinchLayer = null;
+        onPointerUp();
+      });
+
+      // ==========================================
+      // 7. UI更新＆レイヤーリスト制御
+      // ==========================================
+      function updateAllUI() {
+        const hasLayers = state.layers.length > 0;
+        document.getElementById('emptyDropZone').classList.toggle('hidden', hasLayers);
+        document.getElementById('layerCountBadge').textContent = state.layers.length;
+        document.getElementById('mobileLayerCount').textContent = state.layers.length;
+
+        renderLayerList();
+        syncPropertiesUI();
+      }
+
+      function renderLayerList() {
+        const listEl = document.getElementById('layerList');
+        listEl.innerHTML = '';
+
+        if (state.layers.length === 0) {
+          listEl.innerHTML = `
+            <div class="h-full flex flex-col items-center justify-center text-gray-500 text-xs py-6">
+              <i class="fa-regular fa-images text-2xl mb-2 opacity-40"></i>
+              <p>画像を追加するとここに表示されます</p>
+            </div>`;
+          return;
+        }
+
+        // UI上では「上が前面・下が背面」になるよう逆順表示
+        for (let i = state.layers.length - 1; i >= 0; i--) {
+          const layer = state.layers[i];
+          const isSelected = layer.id === state.selectedLayerId;
+
+          const item = document.createElement('div');
+          item.className = `group flex items-center gap-2.5 p-2 rounded-xl border transition cursor-pointer ${
+            isSelected
+              ? 'bg-blue-600/15 border-blue-500/70 shadow-sm'
+              : 'bg-dark-700/40 border-dark-600/60 hover:bg-dark-700'
+          }`;
+
+          item.innerHTML = `
+            <button type="button" class="vis-btn w-6 h-6 rounded hover:bg-dark-600 flex items-center justify-center text-xs ${
+              layer.visible ? 'text-blue-400' : 'text-gray-500'
+            }" title="表示/非表示の切り替え">
+              <i class="fa-solid ${layer.visible ? 'fa-eye' : 'fa-eye-slash'}"></i>
+            </button>
+            <div class="w-9 h-9 rounded-lg checkerboard border border-dark-500 overflow-hidden shrink-0 flex items-center justify-center">
+              <img src="${layer.thumbUrl}" alt="" class="max-w-full max-h-full object-contain ${layer.visible ? '' : 'opacity-40'}">
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="text-xs font-medium truncate ${isSelected ? 'text-white' : 'text-gray-200'}">${escapeHtml(layer.name)}</div>
+              <div class="text-[10px] text-gray-400 font-mono flex items-center gap-2">
+                <span>${layer.width}×${layer.height}</span>
+                <span>•</span>
+                <span>${Math.round(layer.opacity * 100)}%</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-0.5 opacity-80 group-hover:opacity-100">
+              <button type="button" class="move-up-btn w-6 h-6 rounded hover:bg-dark-600 text-gray-400 hover:text-white flex items-center justify-center text-[11px] ${i === state.layers.length - 1 ? 'opacity-25 pointer-events-none' : ''}" title="前面へ移動">
+                <i class="fa-solid fa-chevron-up"></i>
+              </button>
+              <button type="button" class="move-down-btn w-6 h-6 rounded hover:bg-dark-600 text-gray-400 hover:text-white flex items-center justify-center text-[11px] ${i === 0 ? 'opacity-25 pointer-events-none' : ''}" title="背面へ移動">
+                <i class="fa-solid fa-chevron-down"></i>
+              </button>
+            </div>
+          `;
+
+          // レイヤー選択
+          item.addEventListener('click', (e) => {
+            if (e.target.closest('button')) return;
+            state.selectedLayerId = layer.id;
+            updateAllUI();
+            render();
+          });
+
+          // 表示切替
+          item.querySelector('.vis-btn').addEventListener('click', () => {
+            layer.visible = !layer.visible;
+            updateAllUI();
+            render();
+          });
+
+          // 上へ（前面へ）
+          item.querySelector('.move-up-btn').addEventListener('click', () => {
+            moveLayer(i, i + 1);
+          });
+
+          // 下へ（背面へ）
+          item.querySelector('.move-down-btn').addEventListener('click', () => {
+            moveLayer(i, i - 1);
+          });
+
+          listEl.appendChild(item);
+        }
+      }
+
+      function escapeHtml(str) {
+        return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+      }
+
+      function moveLayer(fromIdx, toIdx) {
+        if (toIdx < 0 || toIdx >= state.layers.length) return;
+        const [moved] = state.layers.splice(fromIdx, 1);
+        state.layers.splice(toIdx, 0, moved);
+        updateAllUI();
+        render();
+      }
+
+      // 選択中レイヤーの値を右パネルの入力欄へ反映
+      function syncPropertiesUI() {
+        const layer = getSelectedLayer();
+        const form = document.getElementById('propertiesForm');
+        const idx = state.layers.findIndex(l => l.id === state.selectedLayerId);
+
+        // レイヤー操作ボタンの有効/無効
+        document.getElementById('layerUpBtn').disabled = !layer || idx === state.layers.length - 1;
+        document.getElementById('layerDownBtn').disabled = !layer || idx <= 0;
+        document.getElementById('layerDuplicateBtn').disabled = !layer;
+        document.getElementById('layerDeleteBtn').disabled = !layer;
+        document.getElementById('resetTransformBtn').disabled = !layer;
+
+        if (!layer) {
+          form.classList.add('opacity-40', 'pointer-events-none');
+          return;
+        }
+
+        form.classList.remove('opacity-40', 'pointer-events-none');
+
+        document.getElementById('blendModeSelect').value = layer.blendMode;
+        const opPct = Math.round(layer.opacity * 100);
+        document.getElementById('opacityRange').value = opPct;
+        document.getElementById('opacityNum').value = opPct;
+
+        document.getElementById('posXInput').value = Math.round(layer.x);
+        document.getElementById('posYInput').value = Math.round(layer.y);
+
+        const sxPct = Math.round(layer.scaleX * 100);
+        const syPct = Math.round(layer.scaleY * 100);
+        document.getElementById('scaleXNum').value = sxPct;
+        document.getElementById('scaleYNum').value = syPct;
+        document.getElementById('scaleRange').value = Math.min(300, Math.max(5, sxPct));
+
+        document.getElementById('rotationRange').value = layer.rotation;
+        document.getElementById('rotationNum').value = layer.rotation;
+
+        // 反転ボタンのアクティブ状態
+        const flipHBtn = document.getElementById('flipHBtn');
+        const flipVBtn = document.getElementById('flipVBtn');
+        flipHBtn.classList.toggle('border-blue-500', layer.flipH);
+        flipHBtn.classList.toggle('bg-blue-600/20', layer.flipH);
+        flipVBtn.classList.toggle('border-blue-500', layer.flipV);
+        flipVBtn.classList.toggle('bg-blue-600/20', layer.flipV);
+      }
+
+      function updateCanvasSizeUI() {
+        document.getElementById('canvasSizeDisplay').textContent = `${state.canvasWidth} × ${state.canvasHeight} px`;
+        document.getElementById('exportWidthInput').value = state.canvasWidth;
+        document.getElementById('exportHeightInput').value = state.canvasHeight;
+      }
+
+      // ==========================================
+      // 8. コントロールイベントのバインド
+      // ==========================================
+      // ファイル入力
+      document.getElementById('fileInput').addEventListener('change', (e) => {
+        handleFiles(e.target.files);
+        e.target.value = '';
+      });
+      document.getElementById('emptyFileInput').addEventListener('change', (e) => {
+        handleFiles(e.target.files);
+        e.target.value = '';
+      });
+
+      // ドラッグ＆ドロップ（画面全体）
+      const dragOverlay = document.getElementById('dragOverlay');
+      let dragCounter = 0;
+
+      window.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        dragCounter++;
+        if (e.dataTransfer && e.dataTransfer.types.includes('Files')) {
+          dragOverlay.classList.remove('hidden');
+        }
+      });
+      window.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        dragCounter--;
+        if (dragCounter <= 0) {
+          dragCounter = 0;
+          dragOverlay.classList.add('hidden');
+        }
+      });
+      window.addEventListener('dragover', (e) => e.preventDefault());
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dragCounter = 0;
+        dragOverlay.classList.add('hidden');
+        if (e.dataTransfer && e.dataTransfer.files) {
+          handleFiles(e.dataTransfer.files);
+        }
+      });
+
+      // クリップボード貼り付け (Ctrl+V / Cmd+V)
+      window.addEventListener('paste', (e) => {
+        if (!e.clipboardData) return;
+        const items = e.clipboardData.items;
+        const imageFiles = [];
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.startsWith('image/')) {
+            const file = items[i].getAsFile();
+            if (file) {
+              // ペースト画像にわかりやすい名前を付与
+              const namedFile = new File([file], `ペースト画像_${new Date().toLocaleTimeString('ja-JP').replace(/:/g, '')}.png`, { type: file.type });
+              imageFiles.push(namedFile);
+            }
+          }
+        }
+        if (imageFiles.length > 0) {
+          handleFiles(imageFiles);
+        }
+      });
+
+      // レイヤー操作ツールバー
+      document.getElementById('layerUpBtn').addEventListener('click', () => {
+        const idx = state.layers.findIndex(l => l.id === state.selectedLayerId);
+        if (idx >= 0 && idx < state.layers.length - 1) moveLayer(idx, idx + 1);
+      });
+      document.getElementById('layerDownBtn').addEventListener('click', () => {
+        const idx = state.layers.findIndex(l => l.id === state.selectedLayerId);
+        if (idx > 0) moveLayer(idx, idx - 1);
+      });
+      document.getElementById('layerDuplicateBtn').addEventListener('click', () => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        const copy = {
+          ...layer,
+          id: generateId(),
+          name: layer.name + ' のコピー',
+          x: layer.x + 24,
+          y: layer.y + 24
+        };
+        const idx = state.layers.findIndex(l => l.id === layer.id);
+        state.layers.splice(idx + 1, 0, copy);
+        state.selectedLayerId = copy.id;
+        updateAllUI();
+        render();
+        showToast('レイヤーを複製しました');
+      });
+      document.getElementById('layerDeleteBtn').addEventListener('click', () => {
+        const idx = state.layers.findIndex(l => l.id === state.selectedLayerId);
+        if (idx === -1) return;
+        state.layers.splice(idx, 1);
+        state.selectedLayerId = state.layers[Math.min(idx, state.layers.length - 1)]?.id || null;
+        updateAllUI();
+        render();
+        showToast('レイヤーを削除しました');
+      });
+
+      // プロパティ調整入力イベント
+      document.getElementById('blendModeSelect').addEventListener('change', (e) => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        layer.blendMode = e.target.value;
+        render();
+      });
+
+      const updateOpacity = (val) => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        const clamped = Math.max(0, Math.min(100, Number(val) || 0));
+        layer.opacity = clamped / 100;
+        document.getElementById('opacityRange').value = clamped;
+        document.getElementById('opacityNum').value = clamped;
+        renderLayerList();
+        render();
+      };
+      document.getElementById('opacityRange').addEventListener('input', (e) => updateOpacity(e.target.value));
+      document.getElementById('opacityNum').addEventListener('input', (e) => updateOpacity(e.target.value));
+
+      // X / Y 座標
+      document.getElementById('posXInput').addEventListener('input', (e) => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        layer.x = Number(e.target.value) || 0;
+        render();
+      });
+      document.getElementById('posYInput').addEventListener('input', (e) => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        layer.y = Number(e.target.value) || 0;
+        render();
+      });
+
+      // 中央揃えボタン
+      document.getElementById('centerXBtn').addEventListener('click', () => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        layer.x = Math.round(state.canvasWidth / 2);
+        syncPropertiesUI();
+        render();
+      });
+      document.getElementById('centerYBtn').addEventListener('click', () => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        layer.y = Math.round(state.canvasHeight / 2);
+        syncPropertiesUI();
+        render();
+      });
+      document.getElementById('centerBothBtn').addEventListener('click', () => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        layer.x = Math.round(state.canvasWidth / 2);
+        layer.y = Math.round(state.canvasHeight / 2);
+        syncPropertiesUI();
+        render();
+      });
+
+      // 縦横比ロックボタン
+      const aspectLockBtn = document.getElementById('aspectLockBtn');
+      aspectLockBtn.addEventListener('click', () => {
+        state.aspectLocked = !state.aspectLocked;
+        aspectLockBtn.innerHTML = state.aspectLocked
+          ? '<i class="fa-solid fa-link"></i>'
+          : '<i class="fa-solid fa-link-slash"></i>';
+        aspectLockBtn.classList.toggle('bg-blue-600/20', state.aspectLocked);
+        aspectLockBtn.classList.toggle('border-blue-500/50', state.aspectLocked);
+        aspectLockBtn.classList.toggle('text-blue-400', state.aspectLocked);
+        aspectLockBtn.classList.toggle('bg-dark-800', !state.aspectLocked);
+        aspectLockBtn.classList.toggle('border-dark-500', !state.aspectLocked);
+        aspectLockBtn.classList.toggle('text-gray-400', !state.aspectLocked);
+      });
+
+      // 拡大率変更
+      document.getElementById('scaleRange').addEventListener('input', (e) => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        const pct = Math.max(1, Number(e.target.value) || 100);
+        const ratio = (pct / 100) / layer.scaleX;
+        layer.scaleX = pct / 100;
+        if (state.aspectLocked) {
+          layer.scaleY = Number((layer.scaleY * ratio).toFixed(4));
+        }
+        syncPropertiesUI();
+        render();
+      });
+
+      document.getElementById('scaleXNum').addEventListener('input', (e) => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        const pct = Math.max(1, Math.min(2000, Number(e.target.value) || 100));
+        const ratio = (pct / 100) / layer.scaleX;
+        layer.scaleX = pct / 100;
+        if (state.aspectLocked) {
+          layer.scaleY = Number((layer.scaleY * ratio).toFixed(4));
+          document.getElementById('scaleYNum').value = Math.round(layer.scaleY * 100);
+        }
+        document.getElementById('scaleRange').value = Math.min(300, pct);
+        render();
+      });
+
+      document.getElementById('scaleYNum').addEventListener('input', (e) => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        const pct = Math.max(1, Math.min(2000, Number(e.target.value) || 100));
+        const ratio = (pct / 100) / layer.scaleY;
+        layer.scaleY = pct / 100;
+        if (state.aspectLocked) {
+          layer.scaleX = Number((layer.scaleX * ratio).toFixed(4));
+          document.getElementById('scaleXNum').value = Math.round(layer.scaleX * 100);
+          document.getElementById('scaleRange').value = Math.min(300, Math.round(layer.scaleX * 100));
+        }
+        render();
+      });
+
+      // キャンバスにフィット
+      document.getElementById('fitToCanvasBtn').addEventListener('click', () => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        const scale = Math.min(state.canvasWidth / layer.width, state.canvasHeight / layer.height);
+        layer.scaleX = Number(scale.toFixed(4));
+        layer.scaleY = Number(scale.toFixed(4));
+        layer.x = Math.round(state.canvasWidth / 2);
+        layer.y = Math.round(state.canvasHeight / 2);
+        syncPropertiesUI();
+        render();
+      });
+
+      // 回転
+      const updateRotation = (val) => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        const deg = Math.max(-180, Math.min(180, Number(val) || 0));
+        layer.rotation = deg;
+        document.getElementById('rotationRange').value = deg;
+        document.getElementById('rotationNum').value = deg;
+        render();
+      };
+      document.getElementById('rotationRange').addEventListener('input', (e) => updateRotation(e.target.value));
+      document.getElementById('rotationNum').addEventListener('input', (e) => updateRotation(e.target.value));
+      document.getElementById('resetRotationBtn').addEventListener('click', () => updateRotation(0));
+
+      // 反転
+      document.getElementById('flipHBtn').addEventListener('click', () => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        layer.flipH = !layer.flipH;
+        syncPropertiesUI();
+        render();
+      });
+      document.getElementById('flipVBtn').addEventListener('click', () => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        layer.flipV = !layer.flipV;
+        syncPropertiesUI();
+        render();
+      });
+
+      // 変形をすべてリセット
+      document.getElementById('resetTransformBtn').addEventListener('click', () => {
+        const layer = getSelectedLayer();
+        if (!layer) return;
+        layer.x = Math.round(state.canvasWidth / 2);
+        layer.y = Math.round(state.canvasHeight / 2);
+        layer.scaleX = 1;
+        layer.scaleY = 1;
+        layer.rotation = 0;
+        layer.flipH = false;
+        layer.flipV = false;
+        syncPropertiesUI();
+        render();
+        showToast('変形をリセットしました');
+      });
+
+      // ビューポートズーム＆ガイド切り替え
+      document.getElementById('toggleGuidesBtn').addEventListener('click', (e) => {
+        state.showGuides = !state.showGuides;
+        e.currentTarget.classList.toggle('text-blue-400', state.showGuides);
+        e.currentTarget.classList.toggle('text-gray-500', !state.showGuides);
+        render();
+      });
+      document.getElementById('zoomInBtn').addEventListener('click', () => {
+        state.view.scale = Math.min(5, state.view.scale * 1.2);
+        updateViewZoomLabel();
+        render();
+      });
+      document.getElementById('zoomOutBtn').addEventListener('click', () => {
+        state.view.scale = Math.max(0.1, state.view.scale / 1.2);
+        updateViewZoomLabel();
+        render();
+      });
+      document.getElementById('zoomFitBtn').addEventListener('click', fitViewToContainer);
+
+      // モバイル用タブ切り替え
+      const tabBtnLayers = document.getElementById('tabBtnLayers');
+      const tabBtnProps = document.getElementById('tabBtnProps');
+      const panelLayers = document.getElementById('panelLayers');
+      const panelProps = document.getElementById('panelProps');
+
+      tabBtnLayers.addEventListener('click', () => {
+        tabBtnLayers.className = 'flex-1 py-2 text-xs font-semibold text-blue-400 border-b-2 border-blue-500 flex items-center justify-center gap-1.5';
+        tabBtnProps.className = 'flex-1 py-2 text-xs font-semibold text-gray-400 border-b-2 border-transparent flex items-center justify-center gap-1.5';
+        panelLayers.classList.remove('hidden');
+        panelProps.classList.add('hidden');
+        panelProps.classList.remove('flex');
+      });
+
+      tabBtnProps.addEventListener('click', () => {
+        tabBtnProps.className = 'flex-1 py-2 text-xs font-semibold text-blue-400 border-b-2 border-blue-500 flex items-center justify-center gap-1.5';
+        tabBtnLayers.className = 'flex-1 py-2 text-xs font-semibold text-gray-400 border-b-2 border-transparent flex items-center justify-center gap-1.5';
+        panelProps.classList.remove('hidden');
+        panelProps.classList.add('flex');
+        panelLayers.classList.add('hidden');
+      });
+
+      // ==========================================
+      // 9. キャンバスサイズ変更＆画像保存モーダル
+      // ==========================================
+      const exportModal = document.getElementById('exportModal');
+
+      function openModal() {
+        document.getElementById('exportWidthInput').value = state.canvasWidth;
+        document.getElementById('exportHeightInput').value = state.canvasHeight;
+        exportModal.classList.remove('hidden');
+      }
+
+      document.getElementById('openExportBtn').addEventListener('click', openModal);
+      document.getElementById('openCanvasSizeBtn').addEventListener('click', openModal);
+      document.getElementById('closeModalBtn').addEventListener('click', () => exportModal.classList.add('hidden'));
+
+      exportModal.addEventListener('click', (e) => {
+        if (e.target === exportModal) exportModal.classList.add('hidden');
+      });
+
+      // プリセットサイズ
+      document.querySelectorAll('.preset-size-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById('exportWidthInput').value = btn.dataset.w;
+          document.getElementById('exportHeightInput').value = btn.dataset.h;
+        });
+      });
+
+      // ベース画像（最背面レイヤー）に合わせる
+      document.getElementById('fitCanvasToBaseBtn').addEventListener('click', () => {
+        if (state.layers.length === 0) {
+          showToast('レイヤーがありません', 'error');
+          return;
+        }
+        const base = state.layers[0];
+        document.getElementById('exportWidthInput').value = Math.round(base.width * base.scaleX);
+        document.getElementById('exportHeightInput').value = Math.round(base.height * base.scaleY);
+      });
+
+      function applyExportDimensions() {
+        const w = Math.max(1, Math.min(8192, parseInt(document.getElementById('exportWidthInput').value, 10) || 1280));
+        const h = Math.max(1, Math.min(8192, parseInt(document.getElementById('exportHeightInput').value, 10) || 720));
+        state.canvasWidth = w;
+        state.canvasHeight = h;
+        updateCanvasSizeUI();
+        fitViewToContainer();
+        render();
+      }
+
+      document.getElementById('applyCanvasSizeBtn').addEventListener('click', () => {
+        applyExportDimensions();
+        exportModal.classList.add('hidden');
+        showToast(`キャンバスサイズを ${state.canvasWidth}×${state.canvasHeight} に変更しました`, 'success');
+      });
+
+      // フォーマット選択UI切り替え
+      const formatRadios = document.querySelectorAll('input[name="exportFormat"]');
+      const formatPngCard = document.getElementById('formatPngCard');
+      const formatJpegCard = document.getElementById('formatJpegCard');
+      const jpegOptionsBox = document.getElementById('jpegOptionsBox');
+
+      formatRadios.forEach(radio => {
+        radio.addEventListener('change', (e) => {
+          const isJpeg = e.target.value === 'image/jpeg';
+          jpegOptionsBox.classList.toggle('hidden', !isJpeg);
+
+          formatPngCard.className = !isJpeg
+            ? 'cursor-pointer border border-blue-500 bg-blue-500/10 rounded-xl p-3 flex items-start gap-2.5 transition'
+            : 'cursor-pointer border border-dark-600 bg-dark-700/40 rounded-xl p-3 flex items-start gap-2.5 transition';
+
+          formatJpegCard.className = isJpeg
+            ? 'cursor-pointer border border-blue-500 bg-blue-500/10 rounded-xl p-3 flex items-start gap-2.5 transition'
+            : 'cursor-pointer border border-dark-600 bg-dark-700/40 rounded-xl p-3 flex items-start gap-2.5 transition';
+        });
+      });
+
+      document.getElementById('jpegBgColor').addEventListener('input', (e) => {
+        document.getElementById('jpegBgColorLabel').textContent = e.target.value.toUpperCase();
+      });
+      document.getElementById('jpegQualityRange').addEventListener('input', (e) => {
+        document.getElementById('jpegQualityLabel').textContent = e.target.value + '%';
+      });
+
+      // 高画質オフスクリーン書き出し＆ダウンロード
+      document.getElementById('downloadImageBtn').addEventListener('click', () => {
+        if (state.layers.length === 0) {
+          showToast('保存する画像がありません', 'error');
+          return;
+        }
+
+        applyExportDimensions();
+
+        const format = document.querySelector('input[name="exportFormat"]:checked').value;
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = state.canvasWidth;
+        outCanvas.height = state.canvasHeight;
+        const outCtx = outCanvas.getContext('2d');
+
+        // JPEGの場合は背景色で塗りつぶし
+        if (format === 'image/jpeg') {
+          outCtx.fillStyle = document.getElementById('jpegBgColor').value || '#ffffff';
+          outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        }
+
+        // 全レイヤーを等倍・高精細で合成描画
+        drawCompositeLayers(outCtx);
+
+        const quality = parseInt(document.getElementById('jpegQualityRange').value, 10) / 100;
+        const ext = format === 'image/png' ? 'png' : 'jpg';
+        const timestamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+
+        outCanvas.toBlob((blob) => {
+          if (!blob) {
+            showToast('画像の生成に失敗しました', 'error');
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `composite_${timestamp}.${ext}`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+          exportModal.classList.add('hidden');
+          showToast(`画像をダウンロードしました (${ext.toUpperCase()})`, 'success');
+        }, format, quality);
+      });
+
+      // キーボードショートカット（矢印キーでの1px微調整・Delete削除）
+      window.addEventListener('keydown', (e) => {
+        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+        const layer = getSelectedLayer();
+        if (!layer) return;
+
+        const step = e.shiftKey ? 10 : 1;
+        let handled = false;
+
+        if (e.key === 'ArrowLeft') { layer.x -= step; handled = true; }
+        else if (e.key === 'ArrowRight') { layer.x += step; handled = true; }
+        else if (e.key === 'ArrowUp') { layer.y -= step; handled = true; }
+        else if (e.key === 'ArrowDown') { layer.y += step; handled = true; }
+        else if (e.key === 'Delete' || e.key === 'Backspace') {
+          document.getElementById('layerDeleteBtn').click();
+          handled = true;
+        }
+
+        if (handled) {
+          e.preventDefault();
+          syncPropertiesUI();
+          render();
+        }
+      });
+
+      // ==========================================
+      // 10. 初期化
+      // ==========================================
+      window.addEventListener('resize', () => {
+        resizeEditorCanvas();
+      });
+
+      window.onload = () => {
+        resizeEditorCanvas();
+        fitViewToContainer();
+        updateCanvasSizeUI();
+      };
+    })();
+  </script>
+</body>
+</html>
